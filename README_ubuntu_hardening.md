@@ -1,0 +1,297 @@
+# Ubuntu Hardening Script v3.4
+
+Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
+
+**Støttede versjoner:** Ubuntu 20.04, 22.04 og 24.04+ LTS
+(20.04 er ute av standard support og får kun sikkerhetsoppdateringer via ESM/Ubuntu Pro.)
+
+> **Viktig:** SSH-innlogging med passord beholdes bevisst. Beskyttelse mot brute force håndteres i stedet av Fail2Ban, rate limiting i UFW, begrensninger i sshd og en streng passordpolicy.
+
+---
+
+## Innhold
+
+- [Rask start](#rask-start)
+- [Før du kjører](#før-du-kjører)
+- [Hva skriptet gjør](#hva-skriptet-gjør)
+- [Oppsummering etter kjøring](#oppsummering-etter-kjøring)
+- [Filer som endres](#filer-som-endres)
+- [Backup og tilbakerulling](#backup-og-tilbakerulling)
+- [Viktige merknader](#viktige-merknader)
+- [Feilsøking](#feilsøking)
+- [Endringslogg](#endringslogg)
+
+---
+
+## Rask start
+
+```bash
+chmod +x ubuntu_hardening_3.4.sh
+sudo ./ubuntu_hardening_3.4.sh
+```
+
+Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
+
+---
+
+## Før du kjører
+
+- [ ] **Test på en testserver først.** Spesielt steg 4 (brannmur).
+- [ ] **Ha minst én sudo-bruker med passord.** Root-innlogging over SSH blir slått av.
+- [ ] **Hold SSH-sesjonen åpen** til du har testet en ny innlogging fra et annet vindu.
+- [ ] **Kjenn til konsoll-tilgang** (KVM, iLO/iDRAC, hypervisor-konsoll eller cloud-konsoll) i tilfelle du låser deg ute.
+- [ ] **Vit hvilke porter serveren trenger** utover SSH (web, applikasjoner, overvåking osv.).
+- [ ] **Noter IP-adressene/nettene** dere administrerer fra (kontor, VPN, overvåking, backup). De kan hviteliste i Fail2Ban og brukes til å begrense SSH i UFW.
+
+---
+
+## Hva skriptet gjør
+
+| Steg | Navn | Standard | Kort beskrivelse |
+|---|---|---|---|
+| 1 | Oppdateringer og tidssynk | Ja | `apt full-upgrade` og sikrer at tidssynkronisering kjører |
+| 2 | Sikkerhetsverktøy | Ja | Fail2Ban, unattended-upgrades og UFW |
+| 3 | SSH | Ja | Root-innlogging av, begrensede forsøk og tidsavbrudd |
+| 4 | Brannmur (UFW) | Ja | Deny incoming, rate-limitet SSH, valgfrie porter |
+| 5 | Sysctl og core dumps | Ja | Nettverks- og kjerneherding, core dumps av |
+| 6 | Passordpolicy | Ja | Minimum 14 tegn, 3 tegnklasser, sjekk av kontoer |
+| 7 | Opprydding | Nei | Viser pakker som kan fjernes før `autoremove` |
+
+### Steg 1 – Oppdateringer og tidssynk
+
+- Kjører `apt-get full-upgrade` uten interaktive spørsmål og beholder eksisterende konfigurasjonsfiler (`--force-confold`).
+- Hvis tidssynk allerede kjører (chrony, systemd-timesyncd, ntpsec eller ntp), endres ingenting. Ellers aktiveres chrony hvis det er installert, eventuelt systemd-timesyncd.
+- Oppsummeringen viser om reboot kreves.
+
+### Steg 2 – Sikkerhetsverktøy
+
+- Installerer `fail2ban`, `unattended-upgrades` og `ufw`.
+- Aktiverer automatiske sikkerhetsoppdateringer hvis det ikke allerede er på.
+- Oppretter en egen Fail2Ban-jail for SSH i `/etc/fail2ban/jail.d/hardening-sshd.conf`:
+
+| Innstilling | Verdi | Betydning |
+|---|---|---|
+| `maxretry` | 3 | Feilede forsøk før utestengelse |
+| `findtime` | 10m | Tidsvinduet forsøkene telles innenfor |
+| `bantime` | 1h | Første utestengelse |
+| `bantime.increment` | true | Gjengangere får doblet tid … |
+| `bantime.maxtime` | 1w | … opp til maks én uke |
+| `ignoreip` | valgfritt | IP-er/nett som aldri utestenges |
+
+SSH-porten hentes automatisk fra sshd. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
+
+> **Tips:** Legg IP-adressene til overvåking, backup og andre systemer som logger inn via SSH i `ignoreip`. Ellers kan en feilkonfigurert tjeneste stenge seg selv ute.
+
+### Steg 3 – SSH
+
+Følgende settes (passordinnlogging beholdes):
+
+| Innstilling | Verdi | Hvorfor |
+|---|---|---|
+| `PermitRootLogin` | no | Root kan ikke logge inn direkte |
+| `PasswordAuthentication` | yes | Beholdes bevisst |
+| `PermitEmptyPasswords` | no | Kontoer uten passord slipper aldri inn |
+| `MaxAuthTries` | 3 | Færre passordforsøk per tilkobling |
+| `LoginGraceTime` | 30 | 30 sekunder på å fullføre innlogging |
+| `MaxStartups` | 10:30:60 | Begrenser parallelle uautentiserte forsøk |
+| `ClientAliveInterval` | 300 | Sjekker om klienten lever hvert 5. minutt |
+| `ClientAliveCountMax` | 2 | Døde sesjoner kobles fra etter ca. 10 min |
+| `X11Forwarding` | no | Unødvendig på servere |
+| `AllowGroups` | valgfritt | Bare medlemmer av angitte grupper får logge inn |
+
+- Bruker drop-in-filen `00-hardening.conf` når `sshd_config` har `Include`. Ellers legges en merket blokk øverst i `sshd_config`. sshd bruker *første* verdi den finner, så innstillingene må komme først.
+- `ClientAlive*` kobler bare fra døde forbindelser, ikke aktive sesjoner som står i ro.
+- Konfigurasjonen testes med `sshd -t` før reload, og effektive verdier verifiseres med `sshd -T` etterpå. Ved syntaksfeil rulles alt tilbake.
+- `AllowGroups` blir ikke satt hvis gruppen ikke finnes eller brukeren som kjører skriptet ikke er medlem, for å unngå utestengelse.
+
+### Steg 4 – Brannmur (UFW)
+
+- Alle valg samles inn **før** brannmuren endres. Ugyldig input avbryter derfor aldri midt i konfigurasjonen.
+- Standard: deny incoming, allow outgoing.
+- SSH åpnes på faktisk port(er) fra sshd:
+  - **Uten kildebegrensning:** `ufw limit` (maks 6 tilkoblinger per 30 sekunder per IP).
+  - **Med kildebegrensning:** kun angitte IP-er/nett slipper til. Dette er det mest effektive tiltaket når passord brukes.
+- Valgfritt: HTTP/HTTPS og ekstra porter (`8080`, `3000/tcp`, `60000:61000/udp`). Portområder krever protokoll.
+- Hvis du er koblet til via SSH og velger å ikke åpne SSH, må du skrive `YES` for å bekrefte.
+- Eksisterende regler vises, og du må bekrefte før de nullstilles.
+
+### Steg 5 – Sysctl og core dumps
+
+Skrives til `/etc/sysctl.d/99-hardening.conf`:
+
+| Område | Innstillinger |
+|---|---|
+| Reverse path filter | `rp_filter = 2` (loose) som standard, `1` (strict) som valg |
+| Source routing | Av for IPv4 og IPv6 |
+| ICMP redirects | Tas ikke imot (IPv4/IPv6) og sendes ikke |
+| ICMP/TCP | Ignorer broadcast-ping og falske feilmeldinger, SYN cookies, RFC 1337 |
+| TCP timestamps | `1` (standard) – settes eksplisitt for å oppheve v3.3 |
+| Kjerneinfo | `kptr_restrict = 2`, `dmesg_restrict = 1`, `unprivileged_bpf_disabled = 1` |
+| Core dumps | `fs.suid_dumpable = 0`, hard limit 0 og systemd-coredump av |
+
+### Steg 6 – Passordpolicy
+
+- Installerer `libpam-pwquality` med:
+  - minimum 14 tegn
+  - minst 3 tegnklasser
+  - maks 3 like tegn på rad
+  - sjekk mot ordbok og brukernavn
+  - gjelder også root
+- Gjelder kun **nye** passord. Eksisterende passord kontrolleres ikke.
+- Viser kontoer med tomme passord og tilbyr å låse dem.
+- Lister alle kontoer som kan logge inn med passord, til gjennomgang.
+
+### Steg 7 – Opprydding
+
+Viser hvilke pakker `apt autoremove` vil fjerne og spør før noe slettes. Standardsvaret er nei.
+
+---
+
+## Oppsummering etter kjøring
+
+Til slutt viser skriptet:
+
+- status for hvert steg
+- AppArmor-status
+- Docker-advarsel (hvis Docker er installert)
+- om reboot kreves
+- antall advarsler
+- hvor backup og logg ligger
+
+Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det du trenger hvis utestengelser rammer legitime brukere eller tjenester:
+
+```
+-------------------------------------------------------
+ FAIL2BAN - if bans block legitimate users or services
+-------------------------------------------------------
+ Jail config        : /etc/fail2ban/jail.d/hardening-sshd.conf
+ Whitelist (now)    : 127.0.0.1/8 ::1 10.0.0.0/8
+ Add to whitelist   : edit 'ignoreip' in the file above, then run
+                      sudo fail2ban-client reload
+ Show banned IPs    : sudo fail2ban-client status sshd
+ Unban one IP       : sudo fail2ban-client set sshd unbanip <IP>
+ Unban all          : sudo fail2ban-client unban --all
+ Ban history        : /var/log/fail2ban.log
+```
+
+---
+
+## Filer som endres
+
+| Fil | Steg |
+|---|---|
+| `/etc/apt/apt.conf.d/20auto-upgrades` | 2 (kun hvis auto-oppdateringer ikke var på) |
+| `/etc/fail2ban/jail.d/hardening-sshd.conf` | 2 |
+| `/etc/ssh/sshd_config.d/00-hardening.conf` *eller* blokk i `/etc/ssh/sshd_config` | 3 |
+| `/etc/ufw/*` | 4 |
+| `/etc/sysctl.d/99-hardening.conf` | 5 |
+| `/etc/security/limits.d/99-hardening.conf` | 5 |
+| `/etc/systemd/coredump.conf.d/99-hardening.conf` | 5 (kun hvis systemd-coredump er installert) |
+| `/etc/security/pwquality.conf.d/99-hardening.conf` | 6 |
+| `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer |
+| `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
+
+Alle filer skriptet oppretter er merket med `# Managed by Ubuntu Hardening Script v3.4`. Skriptet endrer **ikke** `/etc/fstab`.
+
+---
+
+## Backup og tilbakerulling
+
+Hver kjøring lager en egen backupmappe, `/root/hardening-backup-ÅÅÅÅMMDD_TTMMSS/`, der filene ligger med full sti. Eksempler på manuell tilbakerulling:
+
+```bash
+B=/root/hardening-backup-20261111_060000   # bytt til riktig mappe
+
+# SSH (drop-in)
+sudo rm /etc/ssh/sshd_config.d/00-hardening.conf
+sudo cp -a $B/etc/ssh/sshd_config.d/* /etc/ssh/sshd_config.d/ 2>/dev/null
+sudo sshd -t && sudo systemctl reload ssh
+
+# Fail2Ban
+sudo rm /etc/fail2ban/jail.d/hardening-sshd.conf && sudo fail2ban-client reload
+
+# UFW (tidligere regler)
+sudo cp -a $B/etc-ufw/. /etc/ufw/ && sudo ufw reload
+cat $B/ufw_status_before.txt               # slik så det ut før
+
+# Sysctl
+sudo rm /etc/sysctl.d/99-hardening.conf && sudo sysctl --system
+```
+
+Merk at noen sysctl-verdier beholder sin nåværende verdi til neste reboot, selv om filen fjernes.
+
+---
+
+## Viktige merknader
+
+**Docker omgår UFW.** Porter publisert med `-p` åpnes via Dockers egne iptables-regler, uavhengig av UFW. Bind containere til `127.0.0.1` eller bruk `DOCKER-USER`-kjeden. Skriptet advarer hvis Docker er installert.
+
+**Strict `rp_filter` (1).** Kan bryte asymmetrisk ruting, maskiner med flere nettverkskort, VPN og container-nettverk. Bruk kun på enkle servere med ett nettverkskort. Skriptet advarer hvis IP forwarding er på.
+
+**`unprivileged_bpf_disabled = 1`** kan ikke settes tilbake til 0 uten reboot.
+
+**Servere som har kjørt v3.3** kan ha en `tmpfs /run/shm …`-linje i `/etc/fstab`. v3.4 rører ikke fstab. Ønsker du å fjerne linjen, kommenter den ut manuelt og kontroller med `sudo findmnt --verify`.
+
+**Passord-SSH.** Den sterkeste kombinasjonen er:
+1. SSH begrenset til kjente IP-er i UFW
+2. Fail2Ban
+3. Sterke passord
+4. `AllowGroups`
+
+Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
+
+**Videre herding.** Skriptet dekker et grunnleggende nivå. For CIS-samsvar, se *Ubuntu Security Guide* (`usg`, via Ubuntu Pro). For revisjon av resultatet kan Lynis brukes.
+
+---
+
+## Feilsøking
+
+| Problem | Sjekk |
+|---|---|
+| Låst ute av SSH | Logg inn via konsoll, sjekk `ufw status` og `fail2ban-client status sshd`, og rull tilbake SSH-config fra backup |
+| Bruker eller tjeneste er utestengt | `sudo fail2ban-client set sshd unbanip <IP>`, og legg IP-en i `ignoreip` i `/etc/fail2ban/jail.d/hardening-sshd.conf` |
+| Mange utestengelser samtidig | `sudo fail2ban-client unban --all` og sjekk `/var/log/fail2ban.log` for årsak |
+| SSH-innstilling har ikke effekt | `sudo sshd -T \| grep -i <innstilling>` – en annen fil i `sshd_config.d/` kan overstyre |
+| Fail2Ban-jail kjører ikke | `sudo fail2ban-client -t` og `sudo journalctl -u fail2ban` |
+| Nettverksproblemer etter steg 5 | Sett `rp_filter = 2` i `/etc/sysctl.d/99-hardening.conf` og kjør `sudo sysctl --system` |
+| Se hva som skjedde | `/var/log/ubuntu-hardening.log` – søk etter `[!]` for advarsler |
+
+---
+
+## Endringslogg
+
+### v3.4
+
+**Rettede feil**
+- UFW-statussjekken traff også «inactive».
+- Svar med stor `Y` ble ignorert for SSH i UFW, noe som kunne låse deg ute.
+- Ugyldig input for ekstra porter kunne avbryte skriptet med brannmuren av.
+- SSH drop-in het `99-…` og kunne overstyres av andre filer (sshd bruker første verdi).
+- `sshd -t` kunne feile feilaktig på 24.04 med socket-aktivering.
+- Installasjon av systemd-timesyncd kunne fjerne chrony.
+- `MaxAuthTries` ble ikke satt på eldre systemer.
+
+**Endret**
+- Steget for delt minne (`/run/shm` i fstab) er fjernet. Det ga lite gevinst i forhold til risikoen for at applikasjoner slutter å virke.
+- `tcp_timestamps = 0` er fjernet (utdatert råd som gir dårligere ytelse).
+- `rp_filter` er loose som standard.
+- `apt upgrade` er erstattet med `full-upgrade`.
+- Versjon leses fra `/etc/os-release`.
+- Alle steg er valgfrie og har standardsvar.
+- Nøytral navngivning, uten firmanavn.
+
+**Nytt**
+- Logging til fil og samlet backupmappe.
+- Strengere Fail2Ban-jail med økende utestengelse.
+- Utvidede SSH-begrensninger og valgfri `AllowGroups`.
+- Rate-limitet SSH og valgfri kildebegrensning i UFW.
+- Flere sysctl-innstillinger (IPv6, send_redirects, kjerneinfo).
+- Core dumps er slått av.
+- Passordpolicy (steg 6).
+- Opprydding viser pakkene før sletting.
+- Oppsummeringen viser AppArmor-status, Docker-advarsel, behov for reboot og antall advarsler.
+- Oppsummeringen viser hvor Fail2Ban-filen ligger, gjeldende whitelist og kommandoer for å oppheve utestengelser.
+- Automatisk opprydding av SSH- og sysctl-filer fra v3.3.
+
+### v3.3
+Første versjon med oppsummeringsrapport.
