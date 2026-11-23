@@ -1,0 +1,1428 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HAProxy Visual Configurator</title>
+    <!-- Self-contained build: no external requests. CSS = Tailwind utilities compiled at build time,
+         icons = inline SVG from Font Awesome Free (CC BY 4.0, https://fontawesome.com/license/free). -->
+    <style>/*@@TAILWIND@@*/</style>
+    <style>
+        body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        code, pre, .font-mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace; }
+        @layer components {
+            .icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; flex-shrink: 0; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+            ::-webkit-scrollbar-track { background: #0f172a; }
+            ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+            ::-webkit-scrollbar-thumb:hover { background: #475569; }
+            .inp { width: 100%; background: #020617; border: 1px solid #1e293b; border-radius: 0.375rem; padding: 0.375rem 0.625rem; color: #e2e8f0; }
+            .inp:focus { outline: none; box-shadow: 0 0 0 1px #0ea5e9; }
+            .lbl { display: block; color: #94a3b8; margin-bottom: 0.25rem; }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-sky-600/20 text-sky-400 rounded-lg border border-sky-500/30">
+                    <i class="fa-solid fa-network-wired text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-white tracking-wide flex items-center gap-2 whitespace-nowrap">
+                        HAProxy Configurator
+                        <span class="text-xs font-normal px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800 whitespace-nowrap" title="Ubuntu 22.04/24.04, Debian 12/13 packages">HAProxy 2.4+</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Visual generator &amp; validator for HAProxy configurations · v@@VERSION@@ · works offline</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Environment profile -->
+                <div class="flex shrink-0 rounded-lg border border-slate-700 overflow-hidden text-xs font-semibold whitespace-nowrap" role="group" aria-label="Environment profile">
+                    <button id="env-btn-prod" onclick="setEnv('prod')" class="px-3 py-2 transition">
+                        <i class="fa-solid fa-shield-halved"></i> Production
+                    </button>
+                    <button id="env-btn-test" onclick="setEnv('test')" class="px-3 py-2 transition">
+                        <i class="fa-solid fa-flask"></i> Test
+                    </button>
+                </div>
+
+                <select id="presetSelector" onchange="loadPreset(this.value)" class="max-w-xs bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-sky-500 focus:outline-none cursor-pointer">
+                    <option value="" disabled selected>⚡ Load Preset Template...</option>
+                    <option value="ms-rds">Microsoft RD Gateway (443 TCP passthrough + IP steering)</option>
+                    <option value="web-ssl">Web Reverse Proxy with SSL offload &amp; Stats</option>
+                    <option value="tcp-db">TCP Load Balancer (MySQL / PostgreSQL, primary + backup)</option>
+                    <option value="simple-http">Simple HTTP Round-Robin</option>
+                </select>
+
+                <button onclick="exportJSON()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap" title="Export configuration state as JSON">
+                    <i class="fa-solid fa-file-export"></i> Export JSON
+                </button>
+                <button onclick="document.getElementById('importFile').click()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap" title="Import configuration state from JSON">
+                    <i class="fa-solid fa-file-import"></i> Import
+                </button>
+                <input type="file" id="importFile" class="hidden" accept=".json" onchange="importJSON(event)">
+                <button onclick="resetConfig()" class="px-3 py-2 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-medium rounded-lg border border-rose-800/50 transition flex items-center gap-1.5 whitespace-nowrap">
+                    <i class="fa-solid fa-rotate-left"></i> Reset
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row gap-6">
+
+        <!-- Left Panel -->
+        <div class="lg:w-7/12 flex flex-col space-y-6">
+
+            <!-- Environment info -->
+            <div id="envInfo" class="p-4 rounded-xl text-xs border"></div>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-slate-800 space-x-1 overflow-x-auto pb-1" id="tabNav">
+                <button onclick="switchTab('global')" id="tab-btn-global" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-sky-500 text-sky-400 bg-slate-900/60 transition flex items-center gap-2">
+                    <i class="fa-solid fa-sliders"></i> Global &amp; Defaults
+                </button>
+                <button onclick="switchTab('frontends')" id="tab-btn-frontends" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <i class="fa-solid fa-door-open"></i> Frontends
+                    <span id="badge-frontends" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-slate-800 text-slate-300">0</span>
+                </button>
+                <button onclick="switchTab('backends')" id="tab-btn-backends" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <i class="fa-solid fa-server"></i> Backends
+                    <span id="badge-backends" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-slate-800 text-slate-300">0</span>
+                </button>
+                <button onclick="switchTab('stats')" id="tab-btn-stats" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <i class="fa-solid fa-chart-line"></i> Stats &amp; Admin
+                </button>
+            </div>
+
+            <!-- Validation -->
+            <div id="errorBox" class="hidden p-4 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-rose-400">
+                    <i class="fa-solid fa-circle-xmark"></i>
+                    <span>Errors — this config will fail or misbehave. Do not deploy:</span>
+                </div>
+                <ul id="errorList" class="list-disc list-inside space-y-1 pl-1 text-slate-200"></ul>
+            </div>
+            <div id="warningBox" class="hidden p-4 rounded-xl bg-amber-950/30 border border-amber-800/50 text-xs space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-amber-400">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <span>Warnings — valid, but review before deploying:</span>
+                </div>
+                <ul id="warningList" class="list-disc list-inside space-y-1 pl-1 text-slate-300"></ul>
+            </div>
+
+            <!-- TAB: Global & Defaults -->
+            <div id="tab-global" class="tab-content space-y-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <h2 class="text-base font-semibold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
+                        <i class="fa-solid fa-globe text-sky-400"></i> Global Settings
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div>
+                            <label class="lbl">Max Connections (maxconn)</label>
+                            <input type="number" data-bind="global.maxconn" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Stats Socket (runtime API)</label>
+                            <input type="text" data-bind="global.statsSocket" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">User</label>
+                            <input type="text" data-bind="global.user" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Group</label>
+                            <input type="text" data-bind="global.group" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Chroot Directory</label>
+                            <input type="text" data-bind="global.chroot" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Log Target (Debian/Ubuntu: /dev/log local0)</label>
+                            <input type="text" data-bind="global.log" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Minimum TLS Version</label>
+                            <select data-bind="global.sslMinVer" class="inp">
+                                <option value="TLSv1.2">TLSv1.2 (recommended)</option>
+                                <option value="TLSv1.3">TLSv1.3 (modern clients only)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="pt-2 space-y-3 text-xs">
+                        <div>
+                            <label class="lbl">TLS ≤1.2 Cipher List (ssl-default-bind-ciphers) <span class="text-slate-500">— production only</span></label>
+                            <input type="text" data-bind="global.sslCiphers" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">TLS 1.3 Ciphersuites (ssl-default-bind-ciphersuites) <span class="text-slate-500">— production only</span></label>
+                            <input type="text" data-bind="global.sslCiphersuites" class="inp font-mono">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <h2 class="text-base font-semibold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
+                        <i class="fa-solid fa-gears text-sky-400"></i> Defaults Section
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div>
+                            <label class="lbl">Default Mode</label>
+                            <select data-bind="defaults.mode" class="inp">
+                                <option value="tcp">tcp (Layer 4 / RDS / databases)</option>
+                                <option value="http">http (Layer 7 web traffic)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="lbl">Max Retries</label>
+                            <input type="number" data-bind="defaults.retries" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Connect (e.g. 5s)</label>
+                            <input type="text" data-bind="defaults.timeoutConnect" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Client (e.g. 1m)</label>
+                            <input type="text" data-bind="defaults.timeoutClient" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Server (e.g. 1m)</label>
+                            <input type="text" data-bind="defaults.timeoutServer" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Tunnel (idle limit for TCP/WebSocket/RDS sessions)</label>
+                            <input type="text" data-bind="defaults.timeoutTunnel" class="inp font-mono">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500">In TCP mode the tunnel timeout replaces client/server timeouts once the connection is established, so it is the effective idle limit for RDS and database sessions. Keep client/server short to protect HTTP frontends.</p>
+                    <div class="pt-2">
+                        <label class="lbl text-xs">Default Options</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.dontlognull" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">dontlognull</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.forwardfor" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">forwardfor</span><span class="text-slate-500">(HTTP frontends)</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.redispatch" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">redispatch</span>
+                            </label>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-2">Log format is set per frontend automatically (<span class="font-mono">tcplog</span> for TCP, <span class="font-mono">httplog</span> for HTTP), so mixed-mode configs do not produce warnings.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB: Frontends -->
+            <div id="tab-frontends" class="tab-content hidden space-y-4">
+                <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Frontends Manager</h2>
+                        <p class="text-xs text-slate-400">Listening addresses, TLS termination and the backend each frontend sends traffic to.</p>
+                    </div>
+                    <button onclick="addFrontend()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg shadow transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> Add Frontend
+                    </button>
+                </div>
+                <div id="frontendsContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- TAB: Backends -->
+            <div id="tab-backends" class="tab-content hidden space-y-4">
+                <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Backends Manager</h2>
+                        <p class="text-xs text-slate-400">Server pools, health checks, stickiness, backend TLS and source-IP steering.</p>
+                    </div>
+                    <button onclick="addBackend()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg shadow transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus"></i> Add Backend
+                    </button>
+                </div>
+                <div id="backendsContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- TAB: Stats -->
+            <div id="tab-stats" class="tab-content hidden space-y-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <h2 class="text-base font-semibold text-white flex items-center gap-2">
+                            <i class="fa-solid fa-chart-pie text-sky-400"></i> HAProxy Stats Dashboard
+                        </h2>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="stats-enabled" data-bind="stats.enabled" class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600"></div>
+                        </label>
+                    </div>
+                    <div id="statsOptions" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs transition-opacity">
+                        <div>
+                            <label class="lbl">Bind IP (management interface; 127.0.0.1 = local only)</label>
+                            <input type="text" data-bind="stats.bindIp" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Listen Port</label>
+                            <input type="text" data-bind="stats.port" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">URI Path</label>
+                            <input type="text" data-bind="stats.uri" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Auth (username:password)</label>
+                            <input type="text" data-bind="stats.auth" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Auto Refresh (e.g. 10s)</label>
+                            <input type="text" data-bind="stats.refresh" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Admin actions allowed from (IP/CIDR, empty = read-only) <span class="text-slate-500">— production</span></label>
+                            <input type="text" data-bind="stats.adminCidr" placeholder="10.0.0.0/24" class="inp font-mono">
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs">
+                        <button onclick="generateStatsPassword()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition flex items-center gap-1">
+                            <i class="fa-solid fa-key"></i> Generate strong password
+                        </button>
+                        <span class="text-slate-500">Uses the browser's crypto RNG; nothing leaves this page.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Panel: Preview -->
+        <div class="lg:w-5/12 flex flex-col space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-full shadow-lg overflow-hidden sticky top-20">
+                <div class="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <i class="fa-solid fa-code text-sky-400"></i>
+                        <span class="text-xs font-semibold text-white tracking-wide">haproxy.cfg</span>
+                        <span id="statusPill" class="text-[11px] px-2 py-0.5 rounded-full border"></span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="copyToClipboard()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded border border-slate-700 transition flex items-center gap-1">
+                            <i class="fa-regular fa-copy" id="copyIcon"></i><i class="fa-solid fa-check text-emerald-400 hidden" id="copyDoneIcon"></i>
+                            <span id="copyText">Copy</span>
+                        </button>
+                        <button onclick="downloadConfigFile()" class="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium rounded transition flex items-center gap-1">
+                            <i class="fa-solid fa-download"></i> Download
+                        </button>
+                    </div>
+                </div>
+                <div class="p-4 bg-slate-950 flex-1 overflow-x-auto min-h-[480px]">
+                    <pre id="configPreview" class="text-xs text-sky-200 font-mono leading-relaxed whitespace-pre"></pre>
+                </div>
+                <div class="px-4 py-2.5 bg-slate-900/80 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
+                    <div class="flex items-center justify-between">
+                        <span class="flex items-center gap-1.5 whitespace-nowrap"><i class="fa-solid fa-terminal text-slate-500"></i> Verify on the server before reload:</span>
+                        <code class="text-slate-300 font-mono bg-slate-950 px-2 py-0.5 rounded border border-slate-800">haproxy -c -f haproxy.cfg</code>
+                    </div>
+                    <p class="text-slate-500">This validator catches logic and syntax mistakes; <span class="font-mono">haproxy -c</span> on the target host is still the final check (cert files, socket dirs, DNS).</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // =====================================================================
+        // Constants & state
+        // =====================================================================
+        const MOZ_INTERMEDIATE_CIPHERS = 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';
+        const TLS13_SUITES = 'TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256';
+        const PLACEHOLDER_PASSWORDS = ['CHANGE_ME', 'StrongPassword123', 'admin', 'password', 'haproxy'];
+
+        const TLS_MODES = {
+            'none':       { label: 'No TLS to server (plain)',                 directive: '' },
+            'check-ssl':  { label: 'Passthrough: TLS health check only',      directive: ' check-ssl verify none' },
+            'ssl':        { label: 'Re-encrypt (ssl verify none)',            directive: ' ssl verify none' },
+            'ssl-verify': { label: 'Re-encrypt + verify (backend CA file)',   directive: null } // built from be.caFile
+        };
+
+        function defaultState() {
+            return {
+                version: 2,
+                env: 'prod',
+                global: {
+                    maxconn: '10000',
+                    statsSocket: '/run/haproxy/admin.sock mode 660 level admin expose-fd listeners',
+                    user: 'haproxy',
+                    group: 'haproxy',
+                    chroot: '/var/lib/haproxy',
+                    log: '/dev/log local0',
+                    sslMinVer: 'TLSv1.2',
+                    sslCiphers: MOZ_INTERMEDIATE_CIPHERS,
+                    sslCiphersuites: TLS13_SUITES
+                },
+                defaults: {
+                    mode: 'tcp',
+                    retries: '3',
+                    timeoutConnect: '5s',
+                    timeoutClient: '1m',
+                    timeoutServer: '1m',
+                    timeoutTunnel: '1h',
+                    dontlognull: true,
+                    forwardfor: true,
+                    redispatch: true
+                },
+                frontends: [],
+                backends: [],
+                stats: {
+                    enabled: true,
+                    bindIp: '127.0.0.1',
+                    port: '8404',
+                    uri: '/stats',
+                    auth: 'admin:CHANGE_ME',
+                    refresh: '10s',
+                    adminCidr: ''
+                }
+            };
+        }
+
+        let state = defaultState();
+        let lastResult = { errors: [], warnings: [] };
+        let uidCounter = 0;
+        const uid = (p) => `${p}_${Date.now().toString(36)}_${(uidCounter++).toString(36)}`;
+
+        // =====================================================================
+        // Helpers
+        // =====================================================================
+        function esc(v) {
+            return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        const code = (v) => `<span class="font-mono text-white">${esc(v)}</span>`;
+        const stripHtml = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+        function setPath(obj, path, val) {
+            const keys = path.split('.');
+            const last = keys.pop();
+            keys.reduce((o, k) => o[k], obj)[last] = val;
+        }
+        const trim = (v) => String(v ?? '').trim();
+
+        const RE = {
+            name: /^[A-Za-z0-9_.:-]+$/,
+            ipv4: /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/,
+            hostname: /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/,
+            time: /^\d+(us|ms|s|m|h|d)?$/,
+            absPath: /^\/\S*$/,
+            uri: /^\/[^\s]*$/,
+            posInt: /^[1-9]\d*$/,
+            uint: /^\d+$/,
+            ciphers: /^[A-Za-z0-9_:+\-!@=.]+$/,
+            unixName: /^[a-z_][a-z0-9_-]*\$?$/i,
+            stickTable: /^type\s+(ip|ipv6|integer|string(\s+len\s+\d+)?|binary(\s+len\s+\d+)?)\s+size\s+\d+[kmg]?(\s+expire\s+\d+(ms|s|m|h|d)?)?(\s+nopurge)?(\s+store\s+\S+)?$/,
+            logFacility: /^(kern|user|mail|daemon|auth|syslog|lpr|news|uucp|cron|auth2|ftp|ntp|audit|alert|cron2|local[0-7])$/
+        };
+        const isPort = (p) => RE.uint.test(trim(p)) && +p >= 1 && +p <= 65535;
+        const isIPv6 = (s) => s.includes(':') && /^[0-9A-Fa-f:.]+$/.test(s) && (s.match(/::/g) || []).length <= 1 && s.split(':').length <= 8;
+        function isCidr(s) {
+            const parts = s.split('/');
+            if (parts.length > 2) return false;
+            const [ip, m] = parts;
+            if (RE.ipv4.test(ip)) return m === undefined || (/^\d{1,2}$/.test(m) && +m <= 32);
+            if (isIPv6(ip)) return m === undefined || (/^\d{1,3}$/.test(m) && +m <= 128);
+            return false;
+        }
+        const isWildcard = (ip) => ['', '*', '0.0.0.0', '::'].includes(trim(ip));
+        const bindKeyIp = (ip) => (isWildcard(ip) ? '*' : trim(ip));
+        function fmtBind(ip, port) {
+            const i = trim(ip);
+            return `${(i === '' || i === '*') ? '*' : i}:${trim(port)}`;
+        }
+
+        // =====================================================================
+        // Environment profile
+        // =====================================================================
+        function setEnv(env) {
+            state.env = env;
+            renderEnv();
+            updateConfig();
+        }
+
+        function renderEnv() {
+            const prod = state.env === 'prod';
+            const on = 'bg-sky-600 text-white';
+            const off = 'bg-slate-800 text-slate-400 hover:text-slate-200';
+            document.getElementById('env-btn-prod').className = `px-3 py-2 transition whitespace-nowrap ${prod ? on : off}`;
+            document.getElementById('env-btn-test').className = `px-3 py-2 transition whitespace-nowrap ${!prod ? 'bg-amber-600 text-white' : off}`;
+            const info = document.getElementById('envInfo');
+            if (prod) {
+                info.className = 'p-4 rounded-xl text-xs border bg-sky-950/30 border-sky-800/50 text-slate-300';
+                info.innerHTML = `<div class="font-semibold text-sky-300 mb-1"><i class="fa-solid fa-shield-halved"></i> Production profile</div>
+                    Pinned TLS cipher lists, TLS tickets off, HSTS on HTTPS frontends, stats page read-only unless an admin CIDR is set, version hidden.
+                    Security issues (placeholder passwords, unverified backend TLS, stats exposed on all interfaces) are treated as <b>errors</b>.`;
+            } else {
+                info.className = 'p-4 rounded-xl text-xs border bg-amber-950/30 border-amber-800/50 text-slate-300';
+                info.innerHTML = `<div class="font-semibold text-amber-300 mb-1"><i class="fa-solid fa-flask"></i> Test profile — simplified</div>
+                    Routing, modes, backends and health-check types are <b>identical to production</b> so the test proves the real design.
+                    Simplified: OpenSSL default ciphers (only minimum TLS version kept), no HSTS, authenticated stats users get admin,
+                    faster health checks (2s / fall 2 / rise 1) with health-check logging. Security findings are downgraded to warnings.`;
+            }
+        }
+
+        // =====================================================================
+        // Tabs
+        // =====================================================================
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('border-sky-500', 'text-sky-400', 'bg-slate-900/60');
+                btn.classList.add('border-transparent', 'text-slate-400');
+            });
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-btn-${tabId}`);
+            activeBtn.classList.add('border-sky-500', 'text-sky-400', 'bg-slate-900/60');
+            activeBtn.classList.remove('border-transparent', 'text-slate-400');
+        }
+
+        // =====================================================================
+        // Static form <-> state (one direction each way)
+        // =====================================================================
+        function bindForm() {
+            document.querySelectorAll('[data-bind]').forEach(el => {
+                const ev = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+                el.addEventListener(ev, () => {
+                    setPath(state, el.dataset.bind, el.type === 'checkbox' ? el.checked : el.value);
+                    updateConfig();
+                });
+            });
+        }
+
+        function syncFormFromState() {
+            document.querySelectorAll('[data-bind]').forEach(el => {
+                const v = getPath(state, el.dataset.bind);
+                if (el.type === 'checkbox') el.checked = !!v;
+                else el.value = v ?? '';
+            });
+            renderEnv();
+        }
+
+        function renderAll() {
+            syncFormFromState();
+            renderFrontends();
+            renderBackends();
+            updateConfig();
+        }
+
+        // =====================================================================
+        // Frontends
+        // =====================================================================
+        function addFrontend() {
+            const n = state.frontends.length + 1;
+            state.frontends.push({
+                id: uid('fe'),
+                name: `fe_new_${n}`,
+                bindIp: '*',
+                bindPort: String(8000 + n),
+                mode: state.defaults.mode,
+                defaultBackend: state.backends[0] ? state.backends[0].name : '',
+                sslCrt: '',
+                redirectHttp: false
+            });
+            renderFrontends();
+            updateConfig();
+        }
+
+        function removeFrontend(id) {
+            state.frontends = state.frontends.filter(f => f.id !== id);
+            renderFrontends();
+            updateConfig();
+        }
+
+        function updFe(id, prop, val, rerender = false) {
+            const fe = state.frontends.find(f => f.id === id);
+            if (!fe) return;
+            fe[prop] = val;
+            if (rerender) renderFrontends();
+            updateConfig();
+        }
+
+        function renderFrontends() {
+            const container = document.getElementById('frontendsContainer');
+            document.getElementById('badge-frontends').innerText = state.frontends.length;
+            if (state.frontends.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 border-2 border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">No frontends configured yet. Click "Add Frontend" to create one.</div>`;
+                return;
+            }
+            container.innerHTML = state.frontends.map((fe, index) => {
+                const id = esc(fe.id);
+                const backendOptions = state.backends.map(b =>
+                    `<option value="${esc(b.name)}" ${fe.defaultBackend === b.name ? 'selected' : ''}>${esc(b.name)} (${esc(b.mode)})</option>`).join('');
+                const missing = fe.defaultBackend && !state.backends.some(b => b.name === fe.defaultBackend)
+                    ? `<option value="${esc(fe.defaultBackend)}" selected>${esc(fe.defaultBackend)} (missing!)</option>` : '';
+                return `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-sky-950 text-sky-400 text-xs font-mono rounded border border-sky-800">FE #${index + 1}</span>
+                            <input type="text" value="${esc(fe.name)}" onchange="updFe('${id}','name',this.value.trim())" class="bg-slate-950 border border-slate-800 text-sm font-semibold text-white px-2 py-1 rounded font-mono">
+                        </div>
+                        <button onclick="removeFrontend('${id}')" class="text-rose-400 hover:text-rose-300 text-xs p-1"><i class="fa-solid fa-trash"></i> Remove</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Bind IP (* = all)</label>
+                            <input type="text" value="${esc(fe.bindIp)}" onchange="updFe('${id}','bindIp',this.value.trim())" class="inp font-mono"></div>
+                        <div><label class="lbl">Bind Port</label>
+                            <input type="text" value="${esc(fe.bindPort)}" onchange="updFe('${id}','bindPort',this.value.trim())" class="inp font-mono"></div>
+                        <div><label class="lbl">Mode</label>
+                            <select onchange="updFe('${id}','mode',this.value,true)" class="inp">
+                                <option value="tcp" ${fe.mode === 'tcp' ? 'selected' : ''}>tcp (L4)</option>
+                                <option value="http" ${fe.mode === 'http' ? 'selected' : ''}>http (L7)</option>
+                            </select></div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div><label class="lbl">Default Backend (mode must match)</label>
+                            <select onchange="updFe('${id}','defaultBackend',this.value)" class="inp font-mono">
+                                <option value="">-- Select Backend Pool --</option>${missing}${backendOptions}
+                            </select></div>
+                        <div><label class="lbl">TLS Certificate PEM (empty = no TLS termination / passthrough)</label>
+                            <input type="text" placeholder="/etc/haproxy/certs/site.pem" value="${esc(fe.sslCrt)}" onchange="updFe('${id}','sslCrt',this.value.trim())" class="inp font-mono"></div>
+                    </div>
+                    ${fe.mode === 'http' ? `
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" ${fe.redirectHttp ? 'checked' : ''} onchange="updFe('${id}','redirectHttp',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                        Also listen on port 80 and redirect HTTP → HTTPS (requires a certificate)
+                    </label>` : ''}
+                </div>`;
+            }).join('');
+        }
+
+        // =====================================================================
+        // Backends
+        // =====================================================================
+        function newServer(be) {
+            const n = be.servers.length + 1;
+            return { name: `srv${n}`, ip: `10.0.0.${10 + n}`, port: be.servers[0] ? be.servers[0].port : '80', weight: '', check: true, backup: false, tls: be.servers[0] ? be.servers[0].tls : 'none' };
+        }
+
+        function addBackend() {
+            const n = state.backends.length + 1;
+            const be = { id: uid('be'), name: `be_new_${n}`, mode: state.defaults.mode, balance: 'roundrobin', stickTable: '', healthCheck: 'tcp', checkParam: '', caFile: '', shutdownSessions: false, ipSteeringRules: [], servers: [] };
+            be.servers.push(newServer(be));
+            state.backends.push(be);
+            renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function removeBackend(id) {
+            state.backends = state.backends.filter(b => b.id !== id);
+            renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function updBe(id, prop, val, rerender = false) {
+            const be = state.backends.find(b => b.id === id);
+            if (!be) return;
+            if (prop === 'name' && be.name !== val) {
+                // keep frontend references in sync with a rename
+                state.frontends.forEach(fe => { if (fe.defaultBackend === be.name) fe.defaultBackend = val; });
+            }
+            be[prop] = val;
+            if (rerender) renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function addServer(beId) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.servers.push(newServer(be));
+            renderBackends();
+            updateConfig();
+        }
+
+        function updSrv(beId, idx, prop, val) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.servers[idx]) return;
+            if (prop === 'name') {
+                const old = be.servers[idx].name;
+                (be.ipSteeringRules || []).forEach(r => { if (r.targetServer === old) r.targetServer = val; });
+            }
+            be.servers[idx][prop] = val;
+            renderBackends();
+            updateConfig();
+        }
+
+        function removeServer(beId, idx) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.servers.splice(idx, 1);
+            renderBackends();
+            updateConfig();
+        }
+
+        function addSteer(beId) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.ipSteeringRules = be.ipSteeringRules || [];
+            be.ipSteeringRules.push({ sourceIp: '', targetServer: '' });
+            renderBackends();
+            updateConfig();
+        }
+
+        function updSteer(beId, idx, prop, val) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.ipSteeringRules || !be.ipSteeringRules[idx]) return;
+            be.ipSteeringRules[idx][prop] = val;
+            updateConfig();
+        }
+
+        function removeSteer(beId, idx) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.ipSteeringRules) return;
+            be.ipSteeringRules.splice(idx, 1);
+            renderBackends();
+            updateConfig();
+        }
+
+        function renderBackends() {
+            const container = document.getElementById('backendsContainer');
+            document.getElementById('badge-backends').innerText = state.backends.length;
+            if (state.backends.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 border-2 border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">No backends configured yet. Click "Add Backend" to create one.</div>`;
+                return;
+            }
+            container.innerHTML = state.backends.map((be, index) => {
+                const id = esc(be.id);
+                const paramLabel = { http: 'Health check path (e.g. /health)', mysql: 'MySQL check user (no password)', pgsql: 'PostgreSQL check user' }[be.healthCheck];
+                const servers = be.servers.map((srv, sIdx) => `
+                    <div class="bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-xs space-y-2">
+                        <div class="grid grid-cols-12 gap-2 items-center">
+                            <div class="col-span-3"><input type="text" placeholder="name" value="${esc(srv.name)}" onchange="updSrv('${id}',${sIdx},'name',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-4"><input type="text" placeholder="IP / hostname" value="${esc(srv.ip)}" onchange="updSrv('${id}',${sIdx},'ip',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-2"><input type="text" placeholder="port" value="${esc(srv.port)}" onchange="updSrv('${id}',${sIdx},'port',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-2"><input type="text" placeholder="weight" title="Weight 0-256 (empty = default 1)" value="${esc(srv.weight)}" onchange="updSrv('${id}',${sIdx},'weight',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-1 text-right"><button onclick="removeServer('${id}',${sIdx})" class="text-slate-500 hover:text-rose-400 p-1" title="Remove server"><i class="fa-solid fa-xmark"></i></button></div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-4 text-slate-400">
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${srv.check ? 'checked' : ''} onchange="updSrv('${id}',${sIdx},'check',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500"><span class="font-mono">check</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${srv.backup ? 'checked' : ''} onchange="updSrv('${id}',${sIdx},'backup',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500"><span class="font-mono">backup</span></label>
+                            <label class="flex items-center gap-2">TLS to server:
+                                <select onchange="updSrv('${id}',${sIdx},'tls',this.value)" class="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200">
+                                    ${Object.entries(TLS_MODES).map(([k, v]) => `<option value="${k}" ${srv.tls === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+                                </select></label>
+                        </div>
+                    </div>`).join('');
+
+                const steering = (be.ipSteeringRules || []).map((rule, sIdx) => `
+                    <div class="grid grid-cols-12 gap-2 items-center text-xs">
+                        <div class="col-span-5"><input type="text" placeholder="Client IP / CIDR (space-separated)" value="${esc(rule.sourceIp)}" onchange="updSteer('${id}',${sIdx},'sourceIp',this.value.trim())" class="inp font-mono"></div>
+                        <div class="col-span-1 text-center font-mono text-slate-500">➜</div>
+                        <div class="col-span-5"><select onchange="updSteer('${id}',${sIdx},'targetServer',this.value)" class="inp font-mono">
+                            <option value="">-- Select Server --</option>
+                            ${be.servers.map(s => `<option value="${esc(s.name)}" ${rule.targetServer === s.name ? 'selected' : ''}>${esc(s.name)} (${esc(s.ip)}:${esc(s.port)})</option>`).join('')}
+                            ${rule.targetServer && !be.servers.some(s => s.name === rule.targetServer) ? `<option value="${esc(rule.targetServer)}" selected>${esc(rule.targetServer)} (missing!)</option>` : ''}
+                        </select></div>
+                        <div class="col-span-1 text-right"><button onclick="removeSteer('${id}',${sIdx})" class="text-slate-500 hover:text-rose-400 p-1"><i class="fa-solid fa-xmark"></i></button></div>
+                    </div>`).join('');
+
+                return `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-sky-950 text-sky-400 text-xs font-mono rounded border border-sky-800">BE #${index + 1}</span>
+                            <input type="text" value="${esc(be.name)}" onchange="updBe('${id}','name',this.value.trim(),true)" class="bg-slate-950 border border-slate-800 text-sm font-semibold text-white px-2 py-1 rounded font-mono">
+                        </div>
+                        <button onclick="removeBackend('${id}')" class="text-rose-400 hover:text-rose-300 text-xs p-1"><i class="fa-solid fa-trash"></i> Remove</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Mode</label>
+                            <select onchange="updBe('${id}','mode',this.value,true)" class="inp">
+                                <option value="tcp" ${be.mode === 'tcp' ? 'selected' : ''}>tcp (L4)</option>
+                                <option value="http" ${be.mode === 'http' ? 'selected' : ''}>http (L7)</option>
+                            </select></div>
+                        <div><label class="lbl">Balance Algorithm</label>
+                            <select onchange="updBe('${id}','balance',this.value)" class="inp font-mono">
+                                ${['source', 'roundrobin', 'leastconn', 'first'].map(a => `<option value="${a}" ${be.balance === a ? 'selected' : ''}>${a}${a === 'source' ? ' (client IP hash)' : ''}</option>`).join('')}
+                            </select></div>
+                        <div><label class="lbl">Stick Table (empty = no stickiness)</label>
+                            <input type="text" value="${esc(be.stickTable)}" onchange="updBe('${id}','stickTable',this.value.trim())" class="inp font-mono" placeholder="type ip size 200k expire 30m"></div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Health Check Type</label>
+                            <select onchange="updBe('${id}','healthCheck',this.value,true)" class="inp">
+                                <option value="tcp" ${be.healthCheck === 'tcp' ? 'selected' : ''}>TCP / TLS handshake</option>
+                                <option value="http" ${be.healthCheck === 'http' ? 'selected' : ''}>HTTP GET (2xx/3xx up)</option>
+                                <option value="mysql" ${be.healthCheck === 'mysql' ? 'selected' : ''}>MySQL / MariaDB</option>
+                                <option value="pgsql" ${be.healthCheck === 'pgsql' ? 'selected' : ''}>PostgreSQL</option>
+                            </select></div>
+                        <div>${paramLabel ? `<label class="lbl">${paramLabel}</label>
+                            <input type="text" value="${esc(be.checkParam)}" onchange="updBe('${id}','checkParam',this.value.trim())" class="inp font-mono">` : ''}</div>
+                        <div><label class="lbl">CA file (for "Re-encrypt + verify")</label>
+                            <input type="text" value="${esc(be.caFile)}" placeholder="/etc/ssl/certs/internal-ca.pem" onchange="updBe('${id}','caFile',this.value.trim())" class="inp font-mono"></div>
+                    </div>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" ${be.shutdownSessions ? 'checked' : ''} onchange="updBe('${id}','shutdownSessions',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                        <span>Kill existing sessions when a server is marked down (<span class="font-mono">on-marked-down shutdown-sessions</span>), recommended for databases with a backup server</span>
+                    </label>
+
+                    <div class="pt-2 border-t border-slate-800/60 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-300">Servers</span>
+                            <button onclick="addServer('${id}')" class="text-sky-400 hover:text-sky-300 text-xs flex items-center gap-1"><i class="fa-solid fa-plus text-[10px]"></i> Add Server</button>
+                        </div>
+                        <div class="space-y-2">${servers || '<div class="text-xs text-slate-500">No servers.</div>'}</div>
+                    </div>
+
+                    <div class="space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <span class="text-xs font-semibold text-sky-400 flex items-center gap-1.5"><i class="fa-solid fa-route"></i> Source IP Steering (use-server)</span>
+                                <p class="text-[11px] text-slate-400">Pin client IPs to a server in this backend. If that server is down, the rule is skipped and normal balancing applies.</p>
+                            </div>
+                            <button onclick="addSteer('${id}')" class="px-2.5 py-1 bg-sky-950 hover:bg-sky-900 border border-sky-800 text-sky-300 text-xs rounded transition flex items-center gap-1 whitespace-nowrap shrink-0"><i class="fa-solid fa-plus text-[10px]"></i> Add IP Rule</button>
+                        </div>
+                        <div class="space-y-2">${steering}</div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // =====================================================================
+        // Validation
+        // =====================================================================
+        function validate(s = state) {
+            const errors = [];
+            const warnings = [];
+            const prod = s.env === 'prod';
+            const sec = (msg) => (prod ? errors : warnings).push(msg); // security finding: error in prod, warning in test
+            const g = s.global, d = s.defaults, st = s.stats;
+
+            // ---- global
+            if (!RE.posInt.test(trim(g.maxconn))) errors.push(`Global maxconn must be a positive integer (got ${code(g.maxconn)}).`);
+            if (trim(g.user) && !RE.unixName.test(trim(g.user))) errors.push(`Global user ${code(g.user)} is not a valid Unix user name.`);
+            if (trim(g.group) && !RE.unixName.test(trim(g.group))) errors.push(`Global group ${code(g.group)} is not a valid Unix group name.`);
+            if (trim(g.chroot) && !RE.absPath.test(trim(g.chroot))) errors.push(`Chroot must be an absolute path (got ${code(g.chroot)}).`);
+            if (trim(g.statsSocket)) {
+                const sockPath = trim(g.statsSocket).split(/\s+/)[0];
+                if (!RE.absPath.test(sockPath)) errors.push(`Stats socket path must be absolute (got ${code(sockPath)}).`);
+                else if (!sockPath.startsWith('/run/haproxy/') && !sockPath.startsWith('/var/run/haproxy/') && !sockPath.startsWith('/var/lib/haproxy/'))
+                    warnings.push(`Stats socket ${code(sockPath)}: the directory must exist and be writable at startup. The Debian/Ubuntu package provides ${code('/run/haproxy/')}.`);
+            }
+            if (!trim(g.log)) {
+                warnings.push('No global log target: nothing will be logged.');
+            } else {
+                const [target, facility, ...rest] = trim(g.log).split(/\s+/);
+                const targetOk = RE.absPath.test(target) || /^(udp@|tcp@)?[\w.-]+(:\d+)?$/.test(target) || target === 'stdout' || target === 'stderr';
+                if (!targetOk) errors.push(`Log target ${code(target)} is not a socket path or address.`);
+                if (!facility || !RE.logFacility.test(facility)) errors.push(`Log line needs a valid syslog facility after the target (e.g. ${code('/dev/log local0')}).`);
+                if (rest.length > 2) errors.push(`Log line has too many arguments: ${code(g.log)}.`);
+                if (/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(target))
+                    warnings.push(`Log target ${code(target)} needs rsyslog listening on UDP 514, which is <b>off by default</b> on Ubuntu/Debian. ${code('/dev/log')} works out of the box with the haproxy package (it ships a socket inside the chroot).`);
+            }
+            if (prod) {
+                if (!trim(g.sslCiphers)) warnings.push('No TLS ≤1.2 cipher list pinned in production; OpenSSL defaults will be used.');
+                else if (!RE.ciphers.test(trim(g.sslCiphers))) errors.push('Cipher list contains invalid characters (spaces are not allowed).');
+                if (trim(g.sslCiphersuites) && !RE.ciphers.test(trim(g.sslCiphersuites))) errors.push('TLS 1.3 ciphersuites contain invalid characters.');
+                if (trim(g.sslCiphers) && /(RC4|3DES|DES-CBC|MD5|NULL|EXPORT|aNULL)/i.test(g.sslCiphers) && !/!(RC4|3DES|MD5|NULL|EXPORT|aNULL)/i.test(g.sslCiphers))
+                    errors.push('Cipher list includes broken ciphers (RC4/3DES/MD5/NULL/EXPORT).');
+            }
+
+            // ---- defaults
+            if (!RE.uint.test(trim(d.retries))) errors.push(`Defaults retries must be a non-negative integer (got ${code(d.retries)}).`);
+            [['timeoutConnect', 'timeout connect'], ['timeoutClient', 'timeout client'], ['timeoutServer', 'timeout server']].forEach(([k, label]) => {
+                if (!trim(d[k])) errors.push(`${code(label)} is missing. HAProxy warns and the proxy can hang on dead peers forever.`);
+                else if (!RE.time.test(trim(d[k]))) errors.push(`${code(label)} ${code(d[k])} is not a valid time (use e.g. 5s, 30s, 1m, 1h).`);
+            });
+            if (trim(d.timeoutTunnel) && !RE.time.test(trim(d.timeoutTunnel))) errors.push(`${code('timeout tunnel')} ${code(d.timeoutTunnel)} is not a valid time.`);
+            const toMs = (t) => {
+                const m = /^(\d+)(us|ms|s|m|h|d)?$/.exec(trim(t)); if (!m) return NaN;
+                return +m[1] * ({ us: 0.001, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2] || 'ms']);
+            };
+            const anyHttpFe = s.frontends.some(fe => fe.mode === 'http');
+            if (anyHttpFe && toMs(d.timeoutClient) > 300000)
+                warnings.push(`${code('timeout client ' + d.timeoutClient)} applies to HTTP frontends too and makes slow-client (slowloris) attacks cheap. Keep it ≤ 1m and use ${code('timeout tunnel')} for long sessions.`);
+
+            // ---- names
+            const feNames = new Map(), beNames = new Map();
+            s.frontends.forEach(fe => {
+                const n = trim(fe.name);
+                if (!n) errors.push('A frontend has no name.');
+                else if (!RE.name.test(n)) errors.push(`Frontend name ${code(n)} may only contain letters, digits, ${code('_ - . :')}.`);
+                feNames.set(n, (feNames.get(n) || 0) + 1);
+            });
+            s.backends.forEach(be => {
+                const n = trim(be.name);
+                if (!n) errors.push('A backend has no name.');
+                else if (!RE.name.test(n)) errors.push(`Backend name ${code(n)} may only contain letters, digits, ${code('_ - . :')}.`);
+                beNames.set(n, (beNames.get(n) || 0) + 1);
+            });
+            feNames.forEach((c, n) => { if (n && c > 1) errors.push(`Duplicate frontend name ${code(n)}.`); });
+            beNames.forEach((c, n) => { if (n && c > 1) errors.push(`Duplicate backend name ${code(n)}.`); });
+            if (st.enabled && (feNames.has('stats') || beNames.has('stats')))
+                errors.push(`A frontend/backend is named ${code('stats')}, which collides with the ${code('listen stats')} section.`);
+
+            // ---- binds
+            const binds = []; // {ip, port, owner}
+            const addBind = (ip, port, owner) => binds.push({ ip: bindKeyIp(ip), port: trim(port), owner });
+            const checkBindIp = (ip, owner) => {
+                const i = trim(ip);
+                if (isWildcard(i)) return true;
+                if (RE.ipv4.test(i) || isIPv6(i)) return true;
+                errors.push(`${owner}: bind IP ${code(i)} is not a valid IPv4/IPv6 address (use ${code('*')} for all).`);
+                return false;
+            };
+
+            if (s.frontends.length === 0) {
+                (st.enabled ? warnings : errors).push(st.enabled
+                    ? 'No frontends: HAProxy will only serve the stats page.'
+                    : 'No frontends and stats disabled: HAProxy has no listener and will refuse to start.');
+            }
+
+            s.frontends.forEach(fe => {
+                const owner = `Frontend ${code(fe.name)}`;
+                checkBindIp(fe.bindIp, owner);
+                if (!isPort(fe.bindPort)) errors.push(`${owner}: bind port ${code(fe.bindPort)} must be 1–65535.`);
+                else addBind(fe.bindIp, fe.bindPort, owner);
+
+                const crt = trim(fe.sslCrt);
+                if (crt && !RE.absPath.test(crt)) errors.push(`${owner}: certificate path ${code(crt)} must be absolute (a PEM with certificate, chain and private key, or a directory of them).`);
+
+                if (fe.mode === 'http' && fe.redirectHttp) {
+                    if (!crt) errors.push(`${owner}: HTTP→HTTPS redirect is on but there is no certificate, so every request would redirect in a loop.`);
+                    else if (trim(fe.bindPort) === '80') errors.push(`${owner}: the TLS bind is on port 80 and the redirect also binds port 80.`);
+                    else addBind(fe.bindIp, '80', `${owner} (redirect)`);
+                }
+                if (fe.mode === 'http' && !crt && trim(fe.bindPort) === '443')
+                    warnings.push(`${owner}: HTTP mode on port 443 without a certificate. Browsers will speak TLS and get garbage back.`);
+
+                // backend reference
+                if (!trim(fe.defaultBackend)) {
+                    errors.push(`${owner} has no default backend: every connection would be rejected (503 / reset).`);
+                } else {
+                    const be = s.backends.find(b => b.name === fe.defaultBackend);
+                    if (!be) {
+                        errors.push(`${owner} points to backend ${code(fe.defaultBackend)}, which does not exist.`);
+                    } else {
+                        if (be.mode !== fe.mode)
+                            errors.push(`${owner} is ${code('mode ' + fe.mode)} but backend ${code(be.name)} is ${code('mode ' + be.mode)}. HAProxy refuses to start with a mode mismatch.`);
+                        // TLS layering between frontend and backend servers
+                        be.servers.forEach(srv => {
+                            const t = srv.tls || 'none';
+                            if (fe.mode === 'tcp' && !crt && (t === 'ssl' || t === 'ssl-verify'))
+                                errors.push(`${owner} passes TLS through untouched, but server ${code(be.name + '/' + srv.name)} re-encrypts it (${code('ssl')}). The client's TLS gets wrapped in a second TLS layer and the server cannot read it. Use "Passthrough: TLS health check only".`);
+                            if (crt && t === 'check-ssl')
+                                errors.push(`${owner} terminates TLS, so server ${code(be.name + '/' + srv.name)} receives plaintext, yet it is health-checked as a TLS server. Use "Re-encrypt" if the server expects TLS, or "No TLS" if it expects plaintext.`);
+                            if (fe.mode === 'tcp' && crt && t === 'none' && trim(srv.port) === '443')
+                                warnings.push(`${owner} terminates TLS and sends plaintext to ${code(be.name + '/' + srv.name)} on port 443. If the server expects HTTPS (e.g. RD Gateway), set "Re-encrypt".`);
+                        });
+                    }
+                }
+            });
+
+            if (st.enabled) {
+                const owner = `Stats (${code('listen stats')})`;
+                checkBindIp(st.bindIp, owner);
+                if (!isPort(st.port)) errors.push(`${owner}: port ${code(st.port)} must be 1–65535.`);
+                else addBind(st.bindIp, st.port, owner);
+                if (!RE.uri.test(trim(st.uri))) errors.push(`${owner}: URI must start with ${code('/')} and contain no spaces.`);
+                if (trim(st.refresh) && !RE.time.test(trim(st.refresh))) errors.push(`${owner}: refresh ${code(st.refresh)} is not a valid time.`);
+                const auth = trim(st.auth);
+                if (!auth) {
+                    sec(`${owner} has no authentication: anyone who reaches the port can read it${prod ? '' : ' and use admin actions'}.`);
+                } else {
+                    const m = /^([^:\s]+):(\S+)$/.exec(auth);
+                    if (!m) errors.push(`${owner}: auth must be ${code('user:password')} with no spaces.`);
+                    else {
+                        const pw = m[2];
+                        if (PLACEHOLDER_PASSWORDS.includes(pw)) sec(`${owner}: the password is a placeholder (${code(pw)}). Click "Generate strong password".`);
+                        else if (pw.length < 12) warnings.push(`${owner}: password is shorter than 12 characters.`);
+                    }
+                }
+                if (isWildcard(st.bindIp)) sec(`${owner} listens on all interfaces. Bind it to a management IP (or 127.0.0.1 and reach it via SSH tunnel).`);
+                if (trim(st.adminCidr)) {
+                    trim(st.adminCidr).split(/\s+/).forEach(c => { if (!isCidr(c)) errors.push(`${owner}: admin source ${code(c)} is not a valid IP/CIDR.`); });
+                }
+            }
+
+            // bind conflicts
+            for (let i = 0; i < binds.length; i++) {
+                for (let j = i + 1; j < binds.length; j++) {
+                    const a = binds[i], b = binds[j];
+                    if (a.port !== b.port) continue;
+                    if (a.ip === b.ip)
+                        errors.push(`${a.owner} and ${b.owner} both bind ${code(fmtBind(a.ip, a.port))}. HAProxy (with SO_REUSEPORT) would start and randomly split connections between them.`);
+                    else if (a.ip === '*' || b.ip === '*')
+                        warnings.push(`${a.owner} (${code(fmtBind(a.ip, a.port))}) and ${b.owner} (${code(fmtBind(b.ip, b.port))}) overlap on port ${a.port}; the more specific address wins. Make sure that is intended.`);
+                }
+            }
+
+            // ---- backends
+            s.backends.forEach(be => {
+                const owner = `Backend ${code(be.name)}`;
+                const used = s.frontends.some(fe => fe.defaultBackend === be.name);
+                if (!used) warnings.push(`${owner} is not used by any frontend.`);
+
+                if (be.servers.length === 0) errors.push(`${owner} has no servers: all its traffic gets 503 / reset.`);
+                else if (be.servers.every(sv => sv.backup)) warnings.push(`${owner}: every server is marked backup, so no server is active until a primary exists.`);
+
+                if (be.stickTable && !RE.stickTable.test(trim(be.stickTable)))
+                    warnings.push(`${owner}: stick-table ${code(be.stickTable)} does not look like ${code('type ip size 200k expire 30m')}. Check the syntax.`);
+
+                if ((be.healthCheck === 'mysql' || be.healthCheck === 'pgsql') && be.mode !== 'tcp')
+                    errors.push(`${owner}: ${be.healthCheck} health checks require ${code('mode tcp')}.`);
+                if ((be.healthCheck === 'mysql' || be.healthCheck === 'pgsql') && !RE.name.test(trim(be.checkParam)))
+                    errors.push(`${owner}: ${be.healthCheck} health check needs a user name (create it on the database without a password, allowed from the HAProxy IP).`);
+                if (be.healthCheck === 'http' && !RE.uri.test(trim(be.checkParam)))
+                    errors.push(`${owner}: HTTP health check path must start with ${code('/')} (got ${code(be.checkParam || '(empty)')}).`);
+                if (be.servers.length && be.servers.every(sv => !sv.check))
+                    warnings.push(`${owner}: no server has ${code('check')} enabled, so dead servers keep receiving traffic.`);
+
+                const srvNames = new Map();
+                be.servers.forEach(sv => {
+                    const so = `Server ${code(be.name + '/' + sv.name)}`;
+                    const n = trim(sv.name);
+                    if (!n) errors.push(`${owner}: a server has no name.`);
+                    else if (!RE.name.test(n)) errors.push(`${so}: name may only contain letters, digits, ${code('_ - . :')}.`);
+                    srvNames.set(n, (srvNames.get(n) || 0) + 1);
+
+                    const ip = trim(sv.ip);
+                    if (!ip) errors.push(`${so}: address is empty.`);
+                    else if (!RE.ipv4.test(ip) && !isIPv6(ip)) {
+                        if (/^[\d.]+$/.test(ip)) errors.push(`${so}: ${code(ip)} is not a valid IPv4 address.`);
+                        else if (RE.hostname.test(ip)) warnings.push(`${so}: hostname ${code(ip)} is resolved once at startup; if DNS fails then, HAProxy refuses to start.`);
+                        else errors.push(`${so}: ${code(ip)} is not a valid IP address or hostname.`);
+                    }
+                    if (!isPort(sv.port)) errors.push(`${so}: port ${code(sv.port)} must be 1–65535.`);
+                    if (trim(sv.weight) && !(RE.uint.test(trim(sv.weight)) && +sv.weight <= 256)) errors.push(`${so}: weight must be 0–256.`);
+
+                    const t = sv.tls || 'none';
+                    if (!TLS_MODES[t]) errors.push(`${so}: unknown TLS mode ${code(t)}.`);
+                    if (t === 'check-ssl' && !sv.check) warnings.push(`${so}: "TLS health check only" has no effect without ${code('check')}.`);
+                    if (t === 'check-ssl' && be.mode === 'http') errors.push(`${so}: an HTTP backend sends plaintext HTTP, but the server is checked as TLS. Use "Re-encrypt".`);
+                    if (t === 'ssl-verify' && !RE.absPath.test(trim(be.caFile))) errors.push(`${so}: "Re-encrypt + verify" needs an absolute CA file path on the backend.`);
+                    if (t === 'ssl') sec(`${so}: re-encrypts with ${code('verify none')}, so a spoofed backend would not be detected. Use "Re-encrypt + verify" with your internal CA.`);
+                    if (t === 'none' && be.mode === 'http' && trim(sv.port) === '443') warnings.push(`${so}: plain HTTP to port 443. If the server expects HTTPS, choose "Re-encrypt".`);
+                });
+                srvNames.forEach((c, n) => { if (n && c > 1) errors.push(`${owner}: duplicate server name ${code(n)}.`); });
+
+                // steering
+                const seenSrc = new Set();
+                (be.ipSteeringRules || []).forEach((r, i) => {
+                    const ro = `${owner} steering rule #${i + 1}`;
+                    const src = trim(r.sourceIp);
+                    if (!src && !r.targetServer) { warnings.push(`${ro} is empty and is skipped.`); return; }
+                    if (!src) { errors.push(`${ro}: client IP/CIDR is empty.`); }
+                    else src.split(/\s+/).forEach(tok => {
+                        if (!isCidr(tok)) errors.push(`${ro}: ${code(tok)} is not a valid IP or CIDR.`);
+                        else if (seenSrc.has(tok)) warnings.push(`${ro}: ${code(tok)} is already steered by an earlier rule; the first match wins.`);
+                        seenSrc.add(tok);
+                    });
+                    if (!r.targetServer) errors.push(`${ro}: no target server selected.`);
+                    else if (!be.servers.some(sv => sv.name === r.targetServer)) errors.push(`${ro}: target server ${code(r.targetServer)} does not exist in ${code(be.name)}.`);
+                });
+            });
+
+            return { errors, warnings };
+        }
+
+        // =====================================================================
+        // Generator
+        // =====================================================================
+        function serverLine(be, sv) {
+            let line = `    server ${trim(sv.name)} ${trim(sv.ip)}:${trim(sv.port)}`;
+            if (trim(sv.weight)) line += ` weight ${trim(sv.weight)}`;
+            if (sv.check) line += ' check';
+            const t = sv.tls || 'none';
+            if (t === 'check-ssl') { if (sv.check) line += TLS_MODES['check-ssl'].directive; }
+            else if (t === 'ssl') line += TLS_MODES.ssl.directive;
+            else if (t === 'ssl-verify') line += ` ssl verify required ca-file ${trim(be.caFile)}`;
+            if (sv.backup) line += ' backup';
+            if (be.shutdownSessions) line += ' on-marked-down shutdown-sessions';
+            return line;
+        }
+
+        function generate(s = state, result = { errors: [], warnings: [] }) {
+            const prod = s.env === 'prod';
+            const g = s.global, d = s.defaults, st = s.stats;
+            const out = [];
+            const L = (x = '') => out.push(x);
+            const anyHttp = s.frontends.some(fe => fe.mode === 'http') || s.backends.some(be => be.mode === 'http') || st.enabled;
+            const anyTlsBind = s.frontends.some(fe => trim(fe.sslCrt));
+            const anyTlsServer = s.backends.some(be => be.servers.some(sv => sv.tls && sv.tls !== 'none'));
+
+            L('# =====================================================================');
+            L(`# HAProxy configuration — ${prod ? 'PRODUCTION' : 'TEST (simplified)'} profile`);
+            L(`# Generated by HAProxy Visual Configurator @@VERSION@@, ${new Date().toISOString().slice(0, 10)}`);
+            L('# Check before reload:  haproxy -c -f /etc/haproxy/haproxy.cfg');
+            L('# =====================================================================');
+            if (result.errors.length) {
+                L('#');
+                L(`# !!! ${result.errors.length} VALIDATION ERROR(S). DO NOT DEPLOY THIS FILE:`);
+                result.errors.forEach(e => L(`# !!!  - ${stripHtml(e)}`));
+            }
+            L('');
+
+            // global
+            L('global');
+            if (trim(g.log)) L(`    log ${trim(g.log)}`);
+            if (trim(g.chroot)) L(`    chroot ${trim(g.chroot)}`);
+            if (trim(g.statsSocket)) {
+                L(`    stats socket ${trim(g.statsSocket)}`);
+                L('    stats timeout 30s');
+            }
+            if (trim(g.user)) L(`    user ${trim(g.user)}`);
+            if (trim(g.group)) L(`    group ${trim(g.group)}`);
+            if (trim(g.maxconn)) L(`    maxconn ${trim(g.maxconn)}`);
+            if (anyTlsBind || anyTlsServer) {
+                L('');
+                L(`    # TLS (${prod ? 'production: pinned Mozilla "intermediate"' : 'test: OpenSSL defaults, minimum version only'})`);
+                if (prod && trim(g.sslCiphers)) L(`    ssl-default-bind-ciphers ${trim(g.sslCiphers)}`);
+                if (prod && trim(g.sslCiphersuites)) L(`    ssl-default-bind-ciphersuites ${trim(g.sslCiphersuites)}`);
+                L(`    ssl-default-bind-options ssl-min-ver ${g.sslMinVer || 'TLSv1.2'}${prod ? ' no-tls-tickets' : ''}`);
+                L(`    ssl-default-server-options ssl-min-ver TLSv1.2${prod ? ' no-tls-tickets' : ''}`);
+            }
+            L('');
+
+            // defaults
+            L('defaults');
+            L('    log     global');
+            L(`    mode    ${d.mode}`);
+            if (d.dontlognull) L('    option  dontlognull');
+            if (d.redispatch) L('    option  redispatch');
+            if (!prod) L('    option  log-health-checks');
+            if (trim(d.retries)) L(`    retries ${trim(d.retries)}`);
+            L(`    timeout connect ${trim(d.timeoutConnect)}`);
+            L(`    timeout client  ${trim(d.timeoutClient)}`);
+            L(`    timeout server  ${trim(d.timeoutServer)}`);
+            if (trim(d.timeoutTunnel)) L(`    timeout tunnel  ${trim(d.timeoutTunnel)}`);
+            if (anyHttp) {
+                L('    timeout http-request    10s');
+                L('    timeout http-keep-alive 5s');
+            }
+            L('    timeout check   5s');
+            L(prod ? '    default-server inter 5s fall 3 rise 2' : '    default-server inter 2s fall 2 rise 1');
+            L('');
+
+            // stats
+            if (st.enabled) {
+                L('listen stats');
+                L(`    bind ${fmtBind(st.bindIp, st.port)}`);
+                L('    mode http');
+                L('    stats enable');
+                L(`    stats uri ${trim(st.uri)}`);
+                if (trim(st.refresh)) L(`    stats refresh ${trim(st.refresh)}`);
+                if (trim(st.auth)) L(`    stats auth ${trim(st.auth)}`);
+                if (prod) {
+                    L('    stats hide-version');
+                    if (trim(st.adminCidr)) L(`    stats admin if { src ${trim(st.adminCidr)} }`);
+                } else {
+                    L('    stats admin if TRUE');
+                }
+                L('');
+            }
+
+            // frontends
+            s.frontends.forEach(fe => {
+                const crt = trim(fe.sslCrt);
+                const http = fe.mode === 'http';
+                L(`frontend ${trim(fe.name)}`);
+                L(`    mode ${fe.mode}`);
+                let bind = `    bind ${fmtBind(fe.bindIp, fe.bindPort)}`;
+                if (crt) bind += ` ssl crt ${crt}` + (http ? ' alpn h2,http/1.1' : '');
+                L(bind);
+                if (http && fe.redirectHttp && crt) L(`    bind ${fmtBind(fe.bindIp, '80')}`);
+                L(`    option ${http ? 'httplog' : 'tcplog'}`);
+                if (http) {
+                    if (d.forwardfor) L('    option forwardfor');
+                    if (fe.redirectHttp && crt) L('    http-request redirect scheme https code 301 unless { ssl_fc }');
+                    if (crt) L('    http-request set-header X-Forwarded-Proto https if { ssl_fc }');
+                    if (crt && prod) L('    http-response set-header Strict-Transport-Security "max-age=31536000"');
+                }
+                if (trim(fe.defaultBackend)) L(`    default_backend ${trim(fe.defaultBackend)}`);
+                L('');
+            });
+
+            // backends
+            s.backends.forEach(be => {
+                L(`backend ${trim(be.name)}`);
+                L(`    mode ${be.mode}`);
+                L(`    balance ${be.balance}`);
+                if (be.healthCheck === 'http') {
+                    L('    option httpchk');
+                    L(`    http-check send meth GET uri ${trim(be.checkParam) || '/'}`);
+                } else if (be.healthCheck === 'mysql') {
+                    L(`    option mysql-check user ${trim(be.checkParam)} post-41`);
+                } else if (be.healthCheck === 'pgsql') {
+                    L(`    option pgsql-check user ${trim(be.checkParam)}`);
+                }
+                if (trim(be.stickTable)) {
+                    L(`    stick-table ${trim(be.stickTable)}`);
+                    L('    stick on src');
+                }
+                const rules = (be.ipSteeringRules || []).filter(r => trim(r.sourceIp) && r.targetServer);
+                if (rules.length) {
+                    L('    # Source IP steering: pinned clients bypass balancing (skipped if the server is down)');
+                    rules.forEach((r, i) => {
+                        L(`    acl steer_${i + 1} src ${trim(r.sourceIp).split(/\s+/).join(' ')}`);
+                        L(`    use-server ${r.targetServer} if steer_${i + 1}`);
+                    });
+                }
+                be.servers.forEach(sv => {
+                    if (trim(sv.name) && trim(sv.ip) && trim(sv.port)) L(serverLine(be, sv));
+                });
+                L('');
+            });
+
+            return out.join('\n');
+        }
+
+        // =====================================================================
+        // Main update loop
+        // =====================================================================
+        function updateConfig() {
+            document.getElementById('statsOptions').classList.toggle('opacity-50', !state.stats.enabled);
+            document.getElementById('statsOptions').classList.toggle('pointer-events-none', !state.stats.enabled);
+
+            lastResult = validate(state);
+            document.getElementById('configPreview').textContent = generate(state, lastResult);
+            renderValidation(lastResult);
+        }
+
+        function renderValidation({ errors, warnings }) {
+            const eb = document.getElementById('errorBox'), wb = document.getElementById('warningBox');
+            eb.classList.toggle('hidden', errors.length === 0);
+            wb.classList.toggle('hidden', warnings.length === 0);
+            document.getElementById('errorList').innerHTML = errors.map(e => `<li>${e}</li>`).join('');
+            document.getElementById('warningList').innerHTML = warnings.map(w => `<li>${w}</li>`).join('');
+            const pill = document.getElementById('statusPill');
+            if (errors.length) {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-rose-950 border-rose-700 text-rose-300';
+                pill.textContent = `${errors.length} error${errors.length > 1 ? 's' : ''}`;
+            } else if (warnings.length) {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-amber-950 border-amber-700 text-amber-300';
+                pill.textContent = `valid · ${warnings.length} warning${warnings.length > 1 ? 's' : ''}`;
+            } else {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-emerald-950 border-emerald-700 text-emerald-300';
+                pill.textContent = 'valid';
+            }
+        }
+
+        // =====================================================================
+        // Presets
+        // =====================================================================
+        const PRESETS = {
+            'ms-rds': () => ({
+                defaults: { mode: 'tcp', timeoutConnect: '5s', timeoutClient: '1m', timeoutServer: '1m', timeoutTunnel: '1h' },
+                stats: { enabled: true },
+                frontends: [{ id: uid('fe'), name: 'fe_rds_gateway', bindIp: '*', bindPort: '443', mode: 'tcp', defaultBackend: 'be_rds_nodes', sslCrt: '', redirectHttp: false }],
+                backends: [{
+                    id: uid('be'), name: 'be_rds_nodes', mode: 'tcp', balance: 'source',
+                    stickTable: 'type ip size 200k expire 30m', healthCheck: 'tcp', checkParam: '', caFile: '', shutdownSessions: false,
+                    ipSteeringRules: [
+                        { sourceIp: '198.51.100.45', targetServer: 'rds01' },
+                        { sourceIp: '203.0.113.0/24', targetServer: 'rds02' }
+                    ],
+                    servers: [
+                        { name: 'rds01', ip: '10.0.10.11', port: '443', weight: '', check: true, backup: false, tls: 'check-ssl' },
+                        { name: 'rds02', ip: '10.0.10.12', port: '443', weight: '', check: true, backup: false, tls: 'check-ssl' }
+                    ]
+                }]
+            }),
+            'web-ssl': () => ({
+                defaults: { mode: 'http', timeoutConnect: '5s', timeoutClient: '30s', timeoutServer: '30s', timeoutTunnel: '1h' },
+                stats: { enabled: true },
+                frontends: [{ id: uid('fe'), name: 'fe_https', bindIp: '*', bindPort: '443', mode: 'http', defaultBackend: 'be_web', sslCrt: '/etc/haproxy/certs/site.pem', redirectHttp: true }],
+                backends: [{
+                    id: uid('be'), name: 'be_web', mode: 'http', balance: 'roundrobin', stickTable: '',
+                    healthCheck: 'http', checkParam: '/', caFile: '', shutdownSessions: false, ipSteeringRules: [],
+                    servers: [
+                        { name: 'web01', ip: '10.0.1.11', port: '8080', weight: '', check: true, backup: false, tls: 'none' },
+                        { name: 'web02', ip: '10.0.1.12', port: '8080', weight: '', check: true, backup: false, tls: 'none' }
+                    ]
+                }]
+            }),
+            'tcp-db': () => ({
+                defaults: { mode: 'tcp', timeoutConnect: '5s', timeoutClient: '1m', timeoutServer: '1m', timeoutTunnel: '30m' },
+                stats: { enabled: true },
+                frontends: [
+                    { id: uid('fe'), name: 'fe_mysql', bindIp: '*', bindPort: '3306', mode: 'tcp', defaultBackend: 'be_mysql', sslCrt: '', redirectHttp: false },
+                    { id: uid('fe'), name: 'fe_pgsql', bindIp: '*', bindPort: '5432', mode: 'tcp', defaultBackend: 'be_pgsql', sslCrt: '', redirectHttp: false }
+                ],
+                backends: [
+                    {
+                        id: uid('be'), name: 'be_mysql', mode: 'tcp', balance: 'first', stickTable: '',
+                        healthCheck: 'mysql', checkParam: 'haproxy_check', caFile: '', shutdownSessions: true, ipSteeringRules: [],
+                        servers: [
+                            { name: 'mysql01', ip: '10.0.20.11', port: '3306', weight: '', check: true, backup: false, tls: 'none' },
+                            { name: 'mysql02', ip: '10.0.20.12', port: '3306', weight: '', check: true, backup: true, tls: 'none' }
+                        ]
+                    },
+                    {
+                        id: uid('be'), name: 'be_pgsql', mode: 'tcp', balance: 'first', stickTable: '',
+                        healthCheck: 'pgsql', checkParam: 'haproxy_check', caFile: '', shutdownSessions: true, ipSteeringRules: [],
+                        servers: [
+                            { name: 'pg01', ip: '10.0.21.11', port: '5432', weight: '', check: true, backup: false, tls: 'none' },
+                            { name: 'pg02', ip: '10.0.21.12', port: '5432', weight: '', check: true, backup: true, tls: 'none' }
+                        ]
+                    }
+                ]
+            }),
+            'simple-http': () => ({
+                defaults: { mode: 'http', timeoutConnect: '5s', timeoutClient: '30s', timeoutServer: '30s', timeoutTunnel: '1h' },
+                stats: { enabled: false },
+                frontends: [{ id: uid('fe'), name: 'fe_http', bindIp: '*', bindPort: '80', mode: 'http', defaultBackend: 'be_http', sslCrt: '', redirectHttp: false }],
+                backends: [{
+                    id: uid('be'), name: 'be_http', mode: 'http', balance: 'roundrobin', stickTable: '',
+                    healthCheck: 'http', checkParam: '/', caFile: '', shutdownSessions: false, ipSteeringRules: [],
+                    servers: [
+                        { name: 'srv1', ip: '127.0.0.1', port: '8001', weight: '', check: true, backup: false, tls: 'none' },
+                        { name: 'srv2', ip: '127.0.0.1', port: '8002', weight: '', check: true, backup: false, tls: 'none' }
+                    ]
+                }]
+            })
+        };
+
+        function loadPreset(key) {
+            const build = PRESETS[key];
+            if (!build) return;
+            const p = build();
+            Object.assign(state.defaults, p.defaults);
+            Object.assign(state.stats, p.stats);
+            state.frontends = p.frontends;
+            state.backends = p.backends;
+            document.getElementById('presetSelector').value = '';
+            renderAll();
+        }
+
+        // =====================================================================
+        // Import / export / clipboard
+        // =====================================================================
+        function normalizeState(parsed) {
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.frontends) || !Array.isArray(parsed.backends))
+                throw new Error('Not a configurator JSON export (frontends/backends missing).');
+            const base = defaultState();
+            const ns = {
+                version: 2,
+                env: parsed.env === 'test' ? 'test' : 'prod',
+                global: Object.assign(base.global, parsed.global || {}),
+                defaults: Object.assign(base.defaults, parsed.defaults || {}),
+                stats: Object.assign(base.stats, parsed.stats || {}),
+                frontends: [],
+                backends: []
+            };
+            ns.backends = parsed.backends.map(b => ({
+                id: b.id || uid('be'),
+                name: b.name || '',
+                mode: b.mode === 'http' ? 'http' : 'tcp',
+                balance: ['source', 'roundrobin', 'leastconn', 'first'].includes(b.balance) ? b.balance : 'roundrobin',
+                stickTable: b.stickTable || '',
+                healthCheck: ['tcp', 'http', 'mysql', 'pgsql'].includes(b.healthCheck) ? b.healthCheck : 'tcp',
+                checkParam: b.checkParam || '',
+                caFile: b.caFile || '',
+                shutdownSessions: !!b.shutdownSessions,
+                ipSteeringRules: Array.isArray(b.ipSteeringRules) ? b.ipSteeringRules.map(r => ({ sourceIp: r.sourceIp || '', targetServer: r.targetServer || '' })) : [],
+                servers: (b.servers || []).map(sv => ({
+                    name: sv.name || '', ip: sv.ip || '', port: String(sv.port ?? ''),
+                    // v1 exports had weight "100" on every server; drop that default
+                    weight: (sv.weight && String(sv.weight) !== '100') ? String(sv.weight) : '',
+                    check: sv.check !== false, backup: !!sv.backup,
+                    tls: TLS_MODES[sv.tls] ? sv.tls : (sv.ssl ? 'ssl' : 'none') // v1: ssl:true
+                }))
+            }));
+            ns.frontends = parsed.frontends.map(f => {
+                // v1 kept use-server rules on the frontend (invalid). Move them to the backend they target.
+                if (Array.isArray(f.ipSteeringRules) && f.ipSteeringRules.length) {
+                    const be = ns.backends.find(b => b.name === f.defaultBackend);
+                    if (be) f.ipSteeringRules.forEach(r => be.ipSteeringRules.push({ sourceIp: r.sourceIp || '', targetServer: r.targetServer || '' }));
+                }
+                return {
+                    id: f.id || uid('fe'), name: f.name || '', bindIp: f.bindIp ?? '*', bindPort: String(f.bindPort ?? ''),
+                    mode: f.mode === 'http' ? 'http' : 'tcp', defaultBackend: f.defaultBackend || '',
+                    sslCrt: f.sslCrt || '', redirectHttp: !!f.redirectHttp
+                };
+            });
+            return ns;
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    state = normalizeState(JSON.parse(e.target.result));
+                    renderAll();
+                } catch (err) {
+                    alert('Import failed: ' + err.message);
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function downloadBlob(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function exportJSON() {
+            downloadBlob(JSON.stringify(state, null, 2), `haproxy_config_${state.env}.json`, 'application/json');
+        }
+
+        function downloadConfigFile() {
+            downloadBlob(document.getElementById('configPreview').textContent + '\n', 'haproxy.cfg', 'text/plain');
+        }
+
+        async function copyToClipboard() {
+            const text = document.getElementById('configPreview').textContent;
+            try {
+                await navigator.clipboard.writeText(text);
+            } catch {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            }
+            const icon = document.getElementById('copyIcon'), done = document.getElementById('copyDoneIcon'), label = document.getElementById('copyText');
+            icon.classList.add('hidden'); done.classList.remove('hidden');
+            label.textContent = 'Copied!';
+            setTimeout(() => { icon.classList.remove('hidden'); done.classList.add('hidden'); label.textContent = 'Copy'; }, 2000);
+        }
+
+        function generateStatsPassword() {
+            const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+            const limit = 256 - (256 % alphabet.length); // rejection sampling: no modulo bias
+            let pw = '';
+            while (pw.length < 24) {
+                const bytes = crypto.getRandomValues(new Uint8Array(32));
+                for (const b of bytes) if (b < limit && pw.length < 24) pw += alphabet[b % alphabet.length];
+            }
+            const user = (trim(state.stats.auth).split(':')[0]) || 'admin';
+            state.stats.auth = `${user}:${pw}`;
+            syncFormFromState();
+            updateConfig();
+        }
+
+        function resetConfig() {
+            const env = state.env;
+            state = defaultState();
+            state.env = env;
+            renderAll();
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            bindForm();
+            loadPreset('ms-rds');
+        });
+    </script>
+</body>
+</html>

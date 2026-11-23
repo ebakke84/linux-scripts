@@ -13,6 +13,8 @@ Alle skriptene kjøres som root (`sudo`), logger det de gjør og tar backup før
 | [`audit_server_3.1.sh`](audit_server_3.1.sh) | Kartlegging av tilgang, tjenester, pakker, Java/Log4j m.m., med endringer siden forrige kjøring | Nei | Ubuntu/Debian, RHEL-familien | [README](README_audit_server.md) |
 | [`upgrade_check_2.1.sh`](upgrade_check_2.1.sh) | Før/etter-sjekk av `apt upgrade` og release-oppgradering | Nei | Ubuntu/Debian | [README](README_upgrade_check.md) |
 | [`incident_triage_1.0.sh`](incident_triage_1.0.sh) | Bevissikring og triage ved mistanke om innbrudd | Nei | Ubuntu/Debian, RHEL-familien | [README](README_incident_triage.md) |
+| [`haproxy_configurator_2.1.html`](haproxy_configurator_2.1.html) | Nettside som genererer og validerer `haproxy.cfg` (RD Gateway, web/SSL, MySQL/PostgreSQL), med profil for produksjon og test. Virker uten nett | Nei (lager en fil) | HAProxy 2.4+ (Ubuntu/Debian) | [README](README_haproxy_configurator.md) |
+| [`haproxy_cfg_lint.py`](haproxy_cfg_lint.py) | Uavhengig lint av en ferdig `haproxy.cfg` | Nei | Python 3 | [README](README_haproxy_configurator.md#lint-av-ferdig-config) |
 
 ## Anbefalt rekkefølge for en ny server
 

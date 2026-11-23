@@ -1,0 +1,2587 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HAProxy Visual Configurator</title>
+    <!-- Self-contained build: no external requests. CSS = Tailwind utilities compiled at build time,
+         icons = inline SVG from Font Awesome Free (CC BY 4.0, https://fontawesome.com/license/free). -->
+    <style>/* Tailwind CSS v4.3.3 (MIT), compiled */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+      "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+      "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-amber-300: oklch(87.9% 0.169 91.605);
+    --color-amber-400: oklch(82.8% 0.189 84.429);
+    --color-amber-600: oklch(66.6% 0.179 58.318);
+    --color-amber-700: oklch(55.5% 0.163 48.998);
+    --color-amber-800: oklch(47.3% 0.137 46.201);
+    --color-amber-950: oklch(27.9% 0.077 45.635);
+    --color-emerald-300: oklch(84.5% 0.143 164.978);
+    --color-emerald-400: oklch(76.5% 0.177 163.223);
+    --color-emerald-700: oklch(50.8% 0.118 165.612);
+    --color-emerald-950: oklch(26.2% 0.051 172.552);
+    --color-sky-200: oklch(90.1% 0.058 230.902);
+    --color-sky-300: oklch(82.8% 0.111 230.318);
+    --color-sky-400: oklch(74.6% 0.16 232.661);
+    --color-sky-500: oklch(68.5% 0.169 237.323);
+    --color-sky-600: oklch(58.8% 0.158 241.966);
+    --color-sky-800: oklch(44.3% 0.11 240.79);
+    --color-sky-900: oklch(39.1% 0.09 240.876);
+    --color-sky-950: oklch(29.3% 0.066 243.157);
+    --color-rose-300: oklch(81% 0.117 11.638);
+    --color-rose-400: oklch(71.2% 0.194 13.428);
+    --color-rose-700: oklch(51.4% 0.222 16.935);
+    --color-rose-800: oklch(45.5% 0.188 13.697);
+    --color-rose-900: oklch(41% 0.159 10.272);
+    --color-rose-950: oklch(27.1% 0.105 12.094);
+    --color-slate-100: oklch(96.8% 0.007 247.896);
+    --color-slate-200: oklch(92.9% 0.013 255.508);
+    --color-slate-300: oklch(86.9% 0.022 252.894);
+    --color-slate-400: oklch(70.4% 0.04 256.788);
+    --color-slate-500: oklch(55.4% 0.046 257.417);
+    --color-slate-700: oklch(37.2% 0.044 257.287);
+    --color-slate-800: oklch(27.9% 0.041 260.031);
+    --color-slate-900: oklch(20.8% 0.042 265.755);
+    --color-slate-950: oklch(12.9% 0.042 264.695);
+    --color-white: #fff;
+    --spacing: 0.25rem;
+    --container-xs: 20rem;
+    --container-7xl: 80rem;
+    --text-xs: 0.75rem;
+    --text-xs--line-height: calc(1 / 0.75);
+    --text-sm: 0.875rem;
+    --text-sm--line-height: calc(1.25 / 0.875);
+    --text-base: 1rem;
+    --text-base--line-height: calc(1.5 / 1);
+    --text-lg: 1.125rem;
+    --text-lg--line-height: calc(1.75 / 1.125);
+    --text-xl: 1.25rem;
+    --text-xl--line-height: calc(1.75 / 1.25);
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --tracking-wide: 0.025em;
+    --leading-relaxed: 1.625;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --default-transition-duration: 150ms;
+    --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring:where(:not(iframe)) {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .pointer-events-none {
+    pointer-events: none;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+  .absolute {
+    position: absolute;
+  }
+  .relative {
+    position: relative;
+  }
+  .sticky {
+    position: sticky;
+  }
+  .top-0 {
+    top: 0px;
+  }
+  .top-20 {
+    top: calc(var(--spacing) * 20);
+  }
+  .z-50 {
+    z-index: 50;
+  }
+  .col-span-1 {
+    grid-column: span 1 / span 1;
+  }
+  .col-span-2 {
+    grid-column: span 2 / span 2;
+  }
+  .col-span-3 {
+    grid-column: span 3 / span 3;
+  }
+  .col-span-4 {
+    grid-column: span 4 / span 4;
+  }
+  .col-span-5 {
+    grid-column: span 5 / span 5;
+  }
+  .container {
+    width: 100%;
+    @media (width >= 40rem) {
+      max-width: 40rem;
+    }
+    @media (width >= 48rem) {
+      max-width: 48rem;
+    }
+    @media (width >= 64rem) {
+      max-width: 64rem;
+    }
+    @media (width >= 80rem) {
+      max-width: 80rem;
+    }
+    @media (width >= 96rem) {
+      max-width: 96rem;
+    }
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .mt-2 {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .mb-1 {
+    margin-bottom: var(--spacing);
+  }
+  .ml-1 {
+    margin-left: var(--spacing);
+  }
+  .block {
+    display: block;
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .hidden {
+    display: none;
+  }
+  .inline {
+    display: inline;
+  }
+  .inline-block {
+    display: inline-block;
+  }
+  .inline-flex {
+    display: inline-flex;
+  }
+  .h-6 {
+    height: calc(var(--spacing) * 6);
+  }
+  .h-full {
+    height: 100%;
+  }
+  .min-h-\[480px\] {
+    min-height: 480px;
+  }
+  .min-h-screen {
+    min-height: 100vh;
+  }
+  .w-11 {
+    width: calc(var(--spacing) * 11);
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-7xl {
+    max-width: var(--container-7xl);
+  }
+  .max-w-xs {
+    max-width: var(--container-xs);
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
+  }
+  .cursor-pointer {
+    cursor: pointer;
+  }
+  .list-inside {
+    list-style-position: inside;
+  }
+  .list-disc {
+    list-style-type: disc;
+  }
+  .grid-cols-1 {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+  .grid-cols-12 {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+  .gap-1 {
+    gap: var(--spacing);
+  }
+  .gap-1\.5 {
+    gap: calc(var(--spacing) * 1.5);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  .gap-6 {
+    gap: calc(var(--spacing) * 6);
+  }
+  :where(.space-y-1 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(var(--spacing) * var(--tw-space-y-reverse));
+    margin-block-end: calc(var(--spacing) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-2 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 2) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-3 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 3) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 3) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-4 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 4) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 4) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-6 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 6) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 6) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  .gap-x-4 {
+    column-gap: calc(var(--spacing) * 4);
+  }
+  :where(.space-x-1 > :not(:last-child)) {
+    --tw-space-x-reverse: 0;
+    margin-inline-start: calc(var(--spacing) * var(--tw-space-x-reverse));
+    margin-inline-end: calc(var(--spacing) * calc(1 - var(--tw-space-x-reverse)));
+  }
+  :where(.space-x-2 > :not(:last-child)) {
+    --tw-space-x-reverse: 0;
+    margin-inline-start: calc(calc(var(--spacing) * 2) * var(--tw-space-x-reverse));
+    margin-inline-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-x-reverse)));
+  }
+  :where(.space-x-3 > :not(:last-child)) {
+    --tw-space-x-reverse: 0;
+    margin-inline-start: calc(calc(var(--spacing) * 3) * var(--tw-space-x-reverse));
+    margin-inline-end: calc(calc(var(--spacing) * 3) * calc(1 - var(--tw-space-x-reverse)));
+  }
+  .gap-y-3 {
+    row-gap: calc(var(--spacing) * 3);
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-x-auto {
+    overflow-x: auto;
+  }
+  .rounded {
+    border-radius: 0.25rem;
+  }
+  .rounded-full {
+    border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .rounded-t-lg {
+    border-top-left-radius: var(--radius-lg);
+    border-top-right-radius: var(--radius-lg);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .border-2 {
+    border-style: var(--tw-border-style);
+    border-width: 2px;
+  }
+  .border-t {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .border-b-2 {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 2px;
+  }
+  .border-dashed {
+    --tw-border-style: dashed;
+    border-style: dashed;
+  }
+  .border-amber-700 {
+    border-color: var(--color-amber-700);
+  }
+  .border-amber-800\/50 {
+    border-color: color-mix(in srgb, oklch(47.3% 0.137 46.201) 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-amber-800) 50%, transparent);
+    }
+  }
+  .border-emerald-700 {
+    border-color: var(--color-emerald-700);
+  }
+  .border-rose-700 {
+    border-color: var(--color-rose-700);
+  }
+  .border-rose-800\/50 {
+    border-color: color-mix(in srgb, oklch(45.5% 0.188 13.697) 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-rose-800) 50%, transparent);
+    }
+  }
+  .border-rose-800\/60 {
+    border-color: color-mix(in srgb, oklch(45.5% 0.188 13.697) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-rose-800) 60%, transparent);
+    }
+  }
+  .border-sky-500 {
+    border-color: var(--color-sky-500);
+  }
+  .border-sky-500\/30 {
+    border-color: color-mix(in srgb, oklch(68.5% 0.169 237.323) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-sky-500) 30%, transparent);
+    }
+  }
+  .border-sky-800 {
+    border-color: var(--color-sky-800);
+  }
+  .border-sky-800\/50 {
+    border-color: color-mix(in srgb, oklch(44.3% 0.11 240.79) 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-sky-800) 50%, transparent);
+    }
+  }
+  .border-slate-700 {
+    border-color: var(--color-slate-700);
+  }
+  .border-slate-800 {
+    border-color: var(--color-slate-800);
+  }
+  .border-slate-800\/60 {
+    border-color: color-mix(in srgb, oklch(27.9% 0.041 260.031) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-slate-800) 60%, transparent);
+    }
+  }
+  .border-transparent {
+    border-color: transparent;
+  }
+  .bg-amber-600 {
+    background-color: var(--color-amber-600);
+  }
+  .bg-amber-950 {
+    background-color: var(--color-amber-950);
+  }
+  .bg-amber-950\/30 {
+    background-color: color-mix(in srgb, oklch(27.9% 0.077 45.635) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-amber-950) 30%, transparent);
+    }
+  }
+  .bg-emerald-950 {
+    background-color: var(--color-emerald-950);
+  }
+  .bg-rose-950 {
+    background-color: var(--color-rose-950);
+  }
+  .bg-rose-950\/40 {
+    background-color: color-mix(in srgb, oklch(27.1% 0.105 12.094) 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-rose-950) 40%, transparent);
+    }
+  }
+  .bg-sky-600 {
+    background-color: var(--color-sky-600);
+  }
+  .bg-sky-600\/20 {
+    background-color: color-mix(in srgb, oklch(58.8% 0.158 241.966) 20%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-sky-600) 20%, transparent);
+    }
+  }
+  .bg-sky-950 {
+    background-color: var(--color-sky-950);
+  }
+  .bg-sky-950\/30 {
+    background-color: color-mix(in srgb, oklch(29.3% 0.066 243.157) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-sky-950) 30%, transparent);
+    }
+  }
+  .bg-slate-800 {
+    background-color: var(--color-slate-800);
+  }
+  .bg-slate-900 {
+    background-color: var(--color-slate-900);
+  }
+  .bg-slate-900\/60 {
+    background-color: color-mix(in srgb, oklch(20.8% 0.042 265.755) 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-slate-900) 60%, transparent);
+    }
+  }
+  .bg-slate-900\/80 {
+    background-color: color-mix(in srgb, oklch(20.8% 0.042 265.755) 80%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-slate-900) 80%, transparent);
+    }
+  }
+  .bg-slate-900\/90 {
+    background-color: color-mix(in srgb, oklch(20.8% 0.042 265.755) 90%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-slate-900) 90%, transparent);
+    }
+  }
+  .bg-slate-950 {
+    background-color: var(--color-slate-950);
+  }
+  .bg-slate-950\/40 {
+    background-color: color-mix(in srgb, oklch(12.9% 0.042 264.695) 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-slate-950) 40%, transparent);
+    }
+  }
+  .p-1 {
+    padding: var(--spacing);
+  }
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
+  }
+  .p-2\.5 {
+    padding: calc(var(--spacing) * 2.5);
+  }
+  .p-3 {
+    padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-5 {
+    padding: calc(var(--spacing) * 5);
+  }
+  .px-1\.5 {
+    padding-inline: calc(var(--spacing) * 1.5);
+  }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  .px-2\.5 {
+    padding-inline: calc(var(--spacing) * 2.5);
+  }
+  .px-3 {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .py-0\.5 {
+    padding-block: calc(var(--spacing) * 0.5);
+  }
+  .py-1 {
+    padding-block: var(--spacing);
+  }
+  .py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
+  }
+  .py-2 {
+    padding-block: calc(var(--spacing) * 2);
+  }
+  .py-2\.5 {
+    padding-block: calc(var(--spacing) * 2.5);
+  }
+  .py-3 {
+    padding-block: calc(var(--spacing) * 3);
+  }
+  .py-8 {
+    padding-block: calc(var(--spacing) * 8);
+  }
+  .pt-2 {
+    padding-top: calc(var(--spacing) * 2);
+  }
+  .pr-8 {
+    padding-right: calc(var(--spacing) * 8);
+  }
+  .pb-1 {
+    padding-bottom: var(--spacing);
+  }
+  .pb-3 {
+    padding-bottom: calc(var(--spacing) * 3);
+  }
+  .pl-1 {
+    padding-left: var(--spacing);
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-right {
+    text-align: right;
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+  .text-base {
+    font-size: var(--text-base);
+    line-height: var(--tw-leading, var(--text-base--line-height));
+  }
+  .text-lg {
+    font-size: var(--text-lg);
+    line-height: var(--tw-leading, var(--text-lg--line-height));
+  }
+  .text-sm {
+    font-size: var(--text-sm);
+    line-height: var(--tw-leading, var(--text-sm--line-height));
+  }
+  .text-xl {
+    font-size: var(--text-xl);
+    line-height: var(--tw-leading, var(--text-xl--line-height));
+  }
+  .text-xs {
+    font-size: var(--text-xs);
+    line-height: var(--tw-leading, var(--text-xs--line-height));
+  }
+  .text-\[10px\] {
+    font-size: 10px;
+  }
+  .text-\[11px\] {
+    font-size: 11px;
+  }
+  .leading-relaxed {
+    --tw-leading: var(--leading-relaxed);
+    line-height: var(--leading-relaxed);
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-normal {
+    --tw-font-weight: var(--font-weight-normal);
+    font-weight: var(--font-weight-normal);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .tracking-wide {
+    --tw-tracking: var(--tracking-wide);
+    letter-spacing: var(--tracking-wide);
+  }
+  .whitespace-nowrap {
+    white-space: nowrap;
+  }
+  .whitespace-pre {
+    white-space: pre;
+  }
+  .text-amber-300 {
+    color: var(--color-amber-300);
+  }
+  .text-amber-400 {
+    color: var(--color-amber-400);
+  }
+  .text-emerald-300 {
+    color: var(--color-emerald-300);
+  }
+  .text-emerald-400 {
+    color: var(--color-emerald-400);
+  }
+  .text-rose-300 {
+    color: var(--color-rose-300);
+  }
+  .text-rose-400 {
+    color: var(--color-rose-400);
+  }
+  .text-sky-200 {
+    color: var(--color-sky-200);
+  }
+  .text-sky-300 {
+    color: var(--color-sky-300);
+  }
+  .text-sky-400 {
+    color: var(--color-sky-400);
+  }
+  .text-sky-500 {
+    color: var(--color-sky-500);
+  }
+  .text-slate-100 {
+    color: var(--color-slate-100);
+  }
+  .text-slate-200 {
+    color: var(--color-slate-200);
+  }
+  .text-slate-300 {
+    color: var(--color-slate-300);
+  }
+  .text-slate-400 {
+    color: var(--color-slate-400);
+  }
+  .text-slate-500 {
+    color: var(--color-slate-500);
+  }
+  .text-white {
+    color: var(--color-white);
+  }
+  .opacity-50 {
+    opacity: 50%;
+  }
+  .shadow {
+    --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .shadow-lg {
+    --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .shadow-sm {
+    --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .backdrop-blur {
+    --tw-backdrop-blur: blur(8px);
+    -webkit-backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
+    backdrop-filter: var(--tw-backdrop-blur,) var(--tw-backdrop-brightness,) var(--tw-backdrop-contrast,) var(--tw-backdrop-grayscale,) var(--tw-backdrop-hue-rotate,) var(--tw-backdrop-invert,) var(--tw-backdrop-opacity,) var(--tw-backdrop-saturate,) var(--tw-backdrop-sepia,);
+  }
+  .transition {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to, opacity, box-shadow, transform, translate, scale, rotate, filter, -webkit-backdrop-filter, backdrop-filter, display, content-visibility, overlay, pointer-events;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .transition-opacity {
+    transition-property: opacity;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .peer-checked\:bg-sky-600:is(:where(.peer):checked ~ *) {
+    background-color: var(--color-sky-600);
+  }
+  .after\:absolute::after {
+    content: var(--tw-content);
+    position: absolute;
+  }
+  .after\:top-\[2px\]::after {
+    content: var(--tw-content);
+    top: 2px;
+  }
+  .after\:left-\[2px\]::after {
+    content: var(--tw-content);
+    left: 2px;
+  }
+  .after\:h-5::after {
+    content: var(--tw-content);
+    height: calc(var(--spacing) * 5);
+  }
+  .after\:w-5::after {
+    content: var(--tw-content);
+    width: calc(var(--spacing) * 5);
+  }
+  .after\:rounded-full::after {
+    content: var(--tw-content);
+    border-radius: calc(infinity * 1px);
+  }
+  .after\:border::after {
+    content: var(--tw-content);
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .after\:border-slate-300::after {
+    content: var(--tw-content);
+    border-color: var(--color-slate-300);
+  }
+  .after\:bg-white::after {
+    content: var(--tw-content);
+    background-color: var(--color-white);
+  }
+  .after\:transition-all::after {
+    content: var(--tw-content);
+    transition-property: all;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .after\:content-\[\'\'\]::after {
+    --tw-content: '';
+    content: var(--tw-content);
+  }
+  .peer-checked\:after\:translate-x-full:is(:where(.peer):checked ~ *)::after {
+    content: var(--tw-content);
+    --tw-translate-x: 100%;
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .peer-checked\:after\:border-white:is(:where(.peer):checked ~ *)::after {
+    content: var(--tw-content);
+    border-color: var(--color-white);
+  }
+  @media (hover: hover) {
+    .hover\:border-slate-700:hover {
+      border-color: var(--color-slate-700);
+    }
+    .hover\:bg-rose-900\/60:hover {
+      background-color: color-mix(in srgb, oklch(41% 0.159 10.272) 60%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-rose-900\/60:hover {
+        background-color: color-mix(in oklab, var(--color-rose-900) 60%, transparent);
+      }
+    }
+    .hover\:bg-sky-500:hover {
+      background-color: var(--color-sky-500);
+    }
+    .hover\:bg-sky-900:hover {
+      background-color: var(--color-sky-900);
+    }
+    .hover\:bg-slate-700:hover {
+      background-color: var(--color-slate-700);
+    }
+    .hover\:text-rose-300:hover {
+      color: var(--color-rose-300);
+    }
+    .hover\:text-rose-400:hover {
+      color: var(--color-rose-400);
+    }
+    .hover\:text-sky-300:hover {
+      color: var(--color-sky-300);
+    }
+    .hover\:text-slate-200:hover {
+      color: var(--color-slate-200);
+    }
+  }
+  .focus\:ring-2:focus {
+    --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .focus\:ring-sky-500:focus {
+    --tw-ring-color: var(--color-sky-500);
+  }
+  .focus\:outline-none:focus {
+    --tw-outline-style: none;
+    outline-style: none;
+  }
+  @media (width >= 40rem) {
+    .sm\:grid-cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .sm\:p-6 {
+      padding: calc(var(--spacing) * 6);
+    }
+    .sm\:px-6 {
+      padding-inline: calc(var(--spacing) * 6);
+    }
+  }
+  @media (width >= 48rem) {
+    .md\:grid-cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .md\:grid-cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (width >= 64rem) {
+    .lg\:w-5\/12 {
+      width: calc(5 / 12 * 100%);
+    }
+    .lg\:w-7\/12 {
+      width: calc(7 / 12 * 100%);
+    }
+    .lg\:flex-row {
+      flex-direction: row;
+    }
+    .lg\:p-8 {
+      padding: calc(var(--spacing) * 8);
+    }
+    .lg\:px-8 {
+      padding-inline: calc(var(--spacing) * 8);
+    }
+  }
+}
+@property --tw-space-y-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-space-x-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-tracking {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-inset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-ring-inset {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-offset-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tw-ring-offset-color {
+  syntax: "*";
+  inherits: false;
+  initial-value: #fff;
+}
+@property --tw-ring-offset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-backdrop-blur {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-brightness {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-contrast {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-grayscale {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-hue-rotate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-invert {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-saturate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-sepia {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-content {
+  syntax: "*";
+  initial-value: "";
+  inherits: false;
+}
+@property --tw-translate-x {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-translate-y {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-translate-z {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-space-y-reverse: 0;
+      --tw-space-x-reverse: 0;
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+      --tw-tracking: initial;
+      --tw-shadow: 0 0 #0000;
+      --tw-shadow-color: initial;
+      --tw-shadow-alpha: 100%;
+      --tw-inset-shadow: 0 0 #0000;
+      --tw-inset-shadow-color: initial;
+      --tw-inset-shadow-alpha: 100%;
+      --tw-ring-color: initial;
+      --tw-ring-shadow: 0 0 #0000;
+      --tw-inset-ring-color: initial;
+      --tw-inset-ring-shadow: 0 0 #0000;
+      --tw-ring-inset: initial;
+      --tw-ring-offset-width: 0px;
+      --tw-ring-offset-color: #fff;
+      --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-backdrop-blur: initial;
+      --tw-backdrop-brightness: initial;
+      --tw-backdrop-contrast: initial;
+      --tw-backdrop-grayscale: initial;
+      --tw-backdrop-hue-rotate: initial;
+      --tw-backdrop-invert: initial;
+      --tw-backdrop-opacity: initial;
+      --tw-backdrop-saturate: initial;
+      --tw-backdrop-sepia: initial;
+      --tw-content: "";
+      --tw-translate-x: 0;
+      --tw-translate-y: 0;
+      --tw-translate-z: 0;
+    }
+  }
+}</style>
+    <style>
+        body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        code, pre, .font-mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace; }
+        @layer components {
+            .icon { display: inline-block; width: 1em; height: 1em; vertical-align: -0.125em; fill: currentColor; flex-shrink: 0; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+            ::-webkit-scrollbar-track { background: #0f172a; }
+            ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+            ::-webkit-scrollbar-thumb:hover { background: #475569; }
+            .inp { width: 100%; background: #020617; border: 1px solid #1e293b; border-radius: 0.375rem; padding: 0.375rem 0.625rem; color: #e2e8f0; }
+            .inp:focus { outline: none; box-shadow: 0 0 0 1px #0ea5e9; }
+            .lbl { display: block; color: #94a3b8; margin-bottom: 0.25rem; }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-sky-600/20 text-sky-400 rounded-lg border border-sky-500/30">
+                    <svg class="icon text-xl" viewBox="0 0 576 512" aria-hidden="true"><path d="M248 88l80 0 0 48-80 0 0-48zm-8-56c-26.5 0-48 21.5-48 48l0 64c0 26.5 21.5 48 48 48l16 0 0 32-224 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0 0 32-16 0c-26.5 0-48 21.5-48 48l0 64c0 26.5 21.5 48 48 48l96 0c26.5 0 48-21.5 48-48l0-64c0-26.5-21.5-48-48-48l-16 0 0-32 192 0 0 32-16 0c-26.5 0-48 21.5-48 48l0 64c0 26.5 21.5 48 48 48l96 0c26.5 0 48-21.5 48-48l0-64c0-26.5-21.5-48-48-48l-16 0 0-32 96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-224 0 0-32 16 0c26.5 0 48-21.5 48-48l0-64c0-26.5-21.5-48-48-48l-96 0zM448 376l8 0 0 48-80 0 0-48 72 0zm-256 0l8 0 0 48-80 0 0-48 72 0z"/></svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-white tracking-wide flex items-center gap-2 whitespace-nowrap">
+                        HAProxy Configurator
+                        <span class="text-xs font-normal px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800 whitespace-nowrap" title="Ubuntu 22.04/24.04, Debian 12/13 packages">HAProxy 2.4+</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Visual generator &amp; validator for HAProxy configurations · v2.1 · works offline</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Environment profile -->
+                <div class="flex shrink-0 rounded-lg border border-slate-700 overflow-hidden text-xs font-semibold whitespace-nowrap" role="group" aria-label="Environment profile">
+                    <button id="env-btn-prod" onclick="setEnv('prod')" class="px-3 py-2 transition">
+                        <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M256 0c4.6 0 9.2 1 13.4 2.9L457.8 82.8c22 9.3 38.4 31 38.3 57.2-.5 99.2-41.3 280.7-213.6 363.2-16.7 8-36.1 8-52.8 0-172.4-82.5-213.1-264-213.6-363.2-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.9 1 251.4 0 256 0zm0 66.8l0 378.1c138-66.8 175.1-214.8 176-303.4l-176-74.6 0 0z"/></svg> Production
+                    </button>
+                    <button id="env-btn-test" onclick="setEnv('test')" class="px-3 py-2 transition">
+                        <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M288 0L128 0C110.3 0 96 14.3 96 32s14.3 32 32 32L128 215.5 7.5 426.3C2.6 435 0 444.7 0 454.7 0 486.4 25.6 512 57.3 512l333.4 0c31.6 0 57.3-25.6 57.3-57.3 0-10-2.6-19.8-7.5-28.4L320 215.5 320 64c17.7 0 32-14.3 32-32S337.7 0 320 0L288 0zM192 215.5l0-151.5 64 0 0 151.5c0 11.1 2.9 22.1 8.4 31.8l41.6 72.7-164 0 41.6-72.7c5.5-9.7 8.4-20.6 8.4-31.8z"/></svg> Test
+                    </button>
+                </div>
+
+                <select id="presetSelector" onchange="loadPreset(this.value)" class="max-w-xs bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-lg px-3 py-2 pr-8 focus:ring-2 focus:ring-sky-500 focus:outline-none cursor-pointer">
+                    <option value="" disabled selected>⚡ Load Preset Template...</option>
+                    <option value="ms-rds">Microsoft RD Gateway (443 TCP passthrough + IP steering)</option>
+                    <option value="web-ssl">Web Reverse Proxy with SSL offload &amp; Stats</option>
+                    <option value="tcp-db">TCP Load Balancer (MySQL / PostgreSQL, primary + backup)</option>
+                    <option value="simple-http">Simple HTTP Round-Robin</option>
+                </select>
+
+                <button onclick="exportJSON()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap" title="Export configuration state as JSON">
+                    <svg class="icon" viewBox="0 0 576 512" aria-hidden="true"><path d="M96.5 0c-35.3 0-64 28.7-64 64l0 384c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-96 78.1 0-31 31c-9.4 9.4-9.4 24.6 0 33.9s24.6 9.4 33.9 0l72-72c9.4-9.4 9.4-24.6 0-33.9l-72-72c-9.4-9.4-24.6-9.4-33.9 0s-9.4 24.6 0 33.9l31 31-78.1 0 0-133.5c0-17-6.7-33.3-18.7-45.3L291.2 18.7C279.2 6.7 263 0 246 0L96.5 0zM358 176l-93.5 0c-13.3 0-24-10.7-24-24L240.5 58.5 358 176zM224.5 328c0-13.3 10.7-24 24-24l104 0 0 48-104 0c-13.3 0-24-10.7-24-24z"/></svg> Export JSON
+                </button>
+                <button onclick="document.getElementById('importFile').click()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5 whitespace-nowrap" title="Import configuration state from JSON">
+                    <svg class="icon" viewBox="0 0 384 512" aria-hidden="true"><path d="M64 0C28.7 0 0 28.7 0 64l0 240 182.1 0-31-31c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l72 72c9.4 9.4 9.4 24.6 0 33.9l-72 72c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l31-31-182.1 0 0 96c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-277.5c0-17-6.7-33.3-18.7-45.3L258.7 18.7C246.7 6.7 230.5 0 213.5 0L64 0zM325.5 176L232 176c-13.3 0-24-10.7-24-24L208 58.5 325.5 176z"/></svg> Import
+                </button>
+                <input type="file" id="importFile" class="hidden" accept=".json" onchange="importJSON(event)">
+                <button onclick="resetConfig()" class="px-3 py-2 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-medium rounded-lg border border-rose-800/50 transition flex items-center gap-1.5 whitespace-nowrap">
+                    <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M24 192l144 0c9.7 0 18.5-5.8 22.2-14.8s1.7-19.3-5.2-26.2l-46.7-46.7c75.3-58.6 184.3-53.3 253.5 15.9 75 75 75 196.5 0 271.5s-196.5 75-271.5 0c-10.2-10.2-19-21.3-26.4-33-9.5-14.9-29.3-19.3-44.2-9.8s-19.3 29.3-9.8 44.2C49.7 408.7 61.4 423.5 75 437 175 537 337 537 437 437S537 175 437 75C342.8-19.3 193.3-24.7 92.7 58.8L41 7C34.1 .2 23.8-1.9 14.8 1.8S0 14.3 0 24L0 168c0 13.3 10.7 24 24 24z"/></svg> Reset
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row gap-6">
+
+        <!-- Left Panel -->
+        <div class="lg:w-7/12 flex flex-col space-y-6">
+
+            <!-- Environment info -->
+            <div id="envInfo" class="p-4 rounded-xl text-xs border"></div>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-slate-800 space-x-1 overflow-x-auto pb-1" id="tabNav">
+                <button onclick="switchTab('global')" id="tab-btn-global" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-sky-500 text-sky-400 bg-slate-900/60 transition flex items-center gap-2">
+                    <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M32 64C14.3 64 0 78.3 0 96s14.3 32 32 32l86.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 128c17.7 0 32-14.3 32-32s-14.3-32-32-32L265.3 64C253 35.7 224.8 16 192 16s-61 19.7-73.3 48L32 64zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l246.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48l54.7 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-54.7 0c-12.3-28.3-40.5-48-73.3-48s-61 19.7-73.3 48L32 224zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32l54.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 448c17.7 0 32-14.3 32-32s-14.3-32-32-32l-246.7 0c-12.3-28.3-40.5-48-73.3-48s-61 19.7-73.3 48L32 384z"/></svg> Global &amp; Defaults
+                </button>
+                <button onclick="switchTab('frontends')" id="tab-btn-frontends" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M288 64l64 0 0 416c0 17.7 14.3 32 32 32l32 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l0-384c0-35.3-28.7-64-64-64l-96 0 0 0-160 0C60.7 0 32 28.7 32 64l0 384c-17.7 0-32 14.3-32 32s14.3 32 32 32l224 0c17.7 0 32-14.3 32-32l0-416zM160 256a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"/></svg> Frontends
+                    <span id="badge-frontends" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-slate-800 text-slate-300">0</span>
+                </button>
+                <button onclick="switchTab('backends')" id="tab-btn-backends" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M64 32C28.7 32 0 60.7 0 96l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 32zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0zM64 288c-35.3 0-64 28.7-64 64l0 64c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-64c0-35.3-28.7-64-64-64L64 288zm216 72a24 24 0 1 1 0 48 24 24 0 1 1 0-48zm56 24a24 24 0 1 1 48 0 24 24 0 1 1 -48 0z"/></svg> Backends
+                    <span id="badge-backends" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-slate-800 text-slate-300">0</span>
+                </button>
+                <button onclick="switchTab('stats')" id="tab-btn-stats" class="tab-btn px-4 py-2 rounded-t-lg text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2">
+                    <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M64 64c0-17.7-14.3-32-32-32S0 46.3 0 64L0 400c0 44.2 35.8 80 80 80l400 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L80 416c-8.8 0-16-7.2-16-16L64 64zm406.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L320 210.7 262.6 153.4c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l73.4-73.4 57.4 57.4c12.5 12.5 32.8 12.5 45.3 0l128-128z"/></svg> Stats &amp; Admin
+                </button>
+            </div>
+
+            <!-- Validation -->
+            <div id="errorBox" class="hidden p-4 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-rose-400">
+                    <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M256 512a256 256 0 1 0 0-512 256 256 0 1 0 0 512zM167 167c9.4-9.4 24.6-9.4 33.9 0l55 55 55-55c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-55 55 55 55c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-55-55-55 55c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l55-55-55-55c-9.4-9.4-9.4-24.6 0-33.9z"/></svg>
+                    <span>Errors — this config will fail or misbehave. Do not deploy:</span>
+                </div>
+                <ul id="errorList" class="list-disc list-inside space-y-1 pl-1 text-slate-200"></ul>
+            </div>
+            <div id="warningBox" class="hidden p-4 rounded-xl bg-amber-950/30 border border-amber-800/50 text-xs space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-amber-400">
+                    <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M256 0c14.7 0 28.2 8.1 35.2 21l216 400c6.7 12.4 6.4 27.4-.8 39.5S486.1 480 472 480L40 480c-14.1 0-27.2-7.4-34.4-19.5s-7.5-27.1-.8-39.5l216-400c7-12.9 20.5-21 35.2-21zm0 352a32 32 0 1 0 0 64 32 32 0 1 0 0-64zm0-192c-18.2 0-32.7 15.5-31.4 33.7l7.4 104c.9 12.5 11.4 22.3 23.9 22.3 12.6 0 23-9.7 23.9-22.3l7.4-104c1.3-18.2-13.1-33.7-31.4-33.7z"/></svg>
+                    <span>Warnings — valid, but review before deploying:</span>
+                </div>
+                <ul id="warningList" class="list-disc list-inside space-y-1 pl-1 text-slate-300"></ul>
+            </div>
+
+            <!-- TAB: Global & Defaults -->
+            <div id="tab-global" class="tab-content space-y-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <h2 class="text-base font-semibold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
+                        <svg class="icon text-sky-400" viewBox="0 0 512 512" aria-hidden="true"><path d="M351.9 280l-190.9 0c2.9 64.5 17.2 123.9 37.5 167.4 11.4 24.5 23.7 41.8 35.1 52.4 11.2 10.5 18.9 12.2 22.9 12.2s11.7-1.7 22.9-12.2c11.4-10.6 23.7-28 35.1-52.4 20.3-43.5 34.6-102.9 37.5-167.4zM160.9 232l190.9 0C349 167.5 334.7 108.1 314.4 64.6 303 40.2 290.7 22.8 279.3 12.2 268.1 1.7 260.4 0 256.4 0s-11.7 1.7-22.9 12.2c-11.4 10.6-23.7 28-35.1 52.4-20.3 43.5-34.6 102.9-37.5 167.4zm-48 0C116.4 146.4 138.5 66.9 170.8 14.7 78.7 47.3 10.9 131.2 1.5 232l111.4 0zM1.5 280c9.4 100.8 77.2 184.7 169.3 217.3-32.3-52.2-54.4-131.7-57.9-217.3L1.5 280zm398.4 0c-3.5 85.6-25.6 165.1-57.9 217.3 92.1-32.7 159.9-116.5 169.3-217.3l-111.4 0zm111.4-48C501.9 131.2 434.1 47.3 342 14.7 374.3 66.9 396.4 146.4 399.9 232l111.4 0z"/></svg> Global Settings
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div>
+                            <label class="lbl">Max Connections (maxconn)</label>
+                            <input type="number" data-bind="global.maxconn" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Stats Socket (runtime API)</label>
+                            <input type="text" data-bind="global.statsSocket" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">User</label>
+                            <input type="text" data-bind="global.user" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Group</label>
+                            <input type="text" data-bind="global.group" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Chroot Directory</label>
+                            <input type="text" data-bind="global.chroot" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Log Target (Debian/Ubuntu: /dev/log local0)</label>
+                            <input type="text" data-bind="global.log" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Minimum TLS Version</label>
+                            <select data-bind="global.sslMinVer" class="inp">
+                                <option value="TLSv1.2">TLSv1.2 (recommended)</option>
+                                <option value="TLSv1.3">TLSv1.3 (modern clients only)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="pt-2 space-y-3 text-xs">
+                        <div>
+                            <label class="lbl">TLS ≤1.2 Cipher List (ssl-default-bind-ciphers) <span class="text-slate-500">— production only</span></label>
+                            <input type="text" data-bind="global.sslCiphers" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">TLS 1.3 Ciphersuites (ssl-default-bind-ciphersuites) <span class="text-slate-500">— production only</span></label>
+                            <input type="text" data-bind="global.sslCiphersuites" class="inp font-mono">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <h2 class="text-base font-semibold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
+                        <svg class="icon text-sky-400" viewBox="0 0 640 512" aria-hidden="true"><path d="M415.9 210.5c12.2-3.3 25 2.5 30.5 13.8L465 261.9c10.3 1.4 20.4 4.2 29.9 8.1l35-23.3c10.5-7 24.4-5.6 33.3 3.3l19.2 19.2c8.9 8.9 10.3 22.9 3.3 33.3l-23.3 34.9c1.9 4.7 3.6 9.6 5 14.7 1.4 5.1 2.3 10.1 3 15.2l37.7 18.6c11.3 5.6 17.1 18.4 13.8 30.5l-7 26.2c-3.3 12.1-14.6 20.3-27.2 19.5l-42-2.7c-6.3 8.1-13.6 15.6-21.9 22l2.7 41.9c.8 12.6-7.4 24-19.5 27.2l-26.2 7c-12.2 3.3-24.9-2.5-30.5-13.8l-18.6-37.6c-10.3-1.4-20.4-4.2-29.9-8.1l-35 23.3c-10.5 7-24.4 5.6-33.3-3.3l-19.2-19.2c-8.9-8.9-10.3-22.8-3.3-33.3l23.3-35c-1.9-4.7-3.6-9.6-5-14.7s-2.3-10.2-3-15.2l-37.7-18.6c-11.3-5.6-17-18.4-13.8-30.5l7-26.2c3.3-12.1 14.6-20.3 27.2-19.5l41.9 2.7c6.3-8.1 13.6-15.6 21.9-22l-2.7-41.8c-.8-12.6 7.4-24 19.5-27.2l26.2-7zM448.4 340a44 44 0 1 0 .1 88 44 44 0 1 0 -.1-88zM224.9-45.5l26.2 7c12.1 3.3 20.3 14.7 19.5 27.2l-2.7 41.8c8.3 6.4 15.6 13.8 21.9 22l42-2.7c12.5-.8 23.9 7.4 27.2 19.5l7 26.2c3.2 12.1-2.5 24.9-13.8 30.5l-37.7 18.6c-.7 5.1-1.7 10.2-3 15.2s-3.1 10-5 14.7l23.3 35c7 10.5 5.6 24.4-3.3 33.3L307.3 262c-8.9 8.9-22.8 10.3-33.3 3.3L239 242c-9.5 3.9-19.6 6.7-29.9 8.1l-18.6 37.6c-5.6 11.3-18.4 17-30.5 13.8l-26.2-7c-12.2-3.3-20.3-14.7-19.5-27.2l2.7-41.9c-8.3-6.4-15.6-13.8-21.9-22l-42 2.7c-12.5 .8-23.9-7.4-27.2-19.5l-7-26.2c-3.2-12.1 2.5-24.9 13.8-30.5l37.7-18.6c.7-5.1 1.7-10.1 3-15.2 1.4-5.1 3-10 5-14.7L55.1 46.5c-7-10.5-5.6-24.4 3.3-33.3L77.6-6c8.9-8.9 22.8-10.3 33.3-3.3l35 23.3c9.5-3.9 19.6-6.7 29.9-8.1l18.6-37.6c5.6-11.3 18.3-17 30.5-13.8zM192.4 84a44 44 0 1 0 0 88 44 44 0 1 0 0-88z"/></svg> Defaults Section
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                        <div>
+                            <label class="lbl">Default Mode</label>
+                            <select data-bind="defaults.mode" class="inp">
+                                <option value="tcp">tcp (Layer 4 / RDS / databases)</option>
+                                <option value="http">http (Layer 7 web traffic)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="lbl">Max Retries</label>
+                            <input type="number" data-bind="defaults.retries" class="inp">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Connect (e.g. 5s)</label>
+                            <input type="text" data-bind="defaults.timeoutConnect" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Client (e.g. 1m)</label>
+                            <input type="text" data-bind="defaults.timeoutClient" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Server (e.g. 1m)</label>
+                            <input type="text" data-bind="defaults.timeoutServer" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Timeout Tunnel (idle limit for TCP/WebSocket/RDS sessions)</label>
+                            <input type="text" data-bind="defaults.timeoutTunnel" class="inp font-mono">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500">In TCP mode the tunnel timeout replaces client/server timeouts once the connection is established, so it is the effective idle limit for RDS and database sessions. Keep client/server short to protect HTTP frontends.</p>
+                    <div class="pt-2">
+                        <label class="lbl text-xs">Default Options</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.dontlognull" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">dontlognull</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.forwardfor" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">forwardfor</span><span class="text-slate-500">(HTTP frontends)</span>
+                            </label>
+                            <label class="flex items-center gap-2 cursor-pointer bg-slate-950 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700">
+                                <input type="checkbox" data-bind="defaults.redispatch" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                                <span class="text-slate-300 font-mono">redispatch</span>
+                            </label>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-2">Log format is set per frontend automatically (<span class="font-mono">tcplog</span> for TCP, <span class="font-mono">httplog</span> for HTTP), so mixed-mode configs do not produce warnings.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB: Frontends -->
+            <div id="tab-frontends" class="tab-content hidden space-y-4">
+                <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Frontends Manager</h2>
+                        <p class="text-xs text-slate-400">Listening addresses, TLS termination and the backend each frontend sends traffic to.</p>
+                    </div>
+                    <button onclick="addFrontend()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg shadow transition flex items-center gap-1.5">
+                        <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></svg> Add Frontend
+                    </button>
+                </div>
+                <div id="frontendsContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- TAB: Backends -->
+            <div id="tab-backends" class="tab-content hidden space-y-4">
+                <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div>
+                        <h2 class="text-base font-semibold text-white">Backends Manager</h2>
+                        <p class="text-xs text-slate-400">Server pools, health checks, stickiness, backend TLS and source-IP steering.</p>
+                    </div>
+                    <button onclick="addBackend()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg shadow transition flex items-center gap-1.5">
+                        <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></svg> Add Backend
+                    </button>
+                </div>
+                <div id="backendsContainer" class="space-y-4"></div>
+            </div>
+
+            <!-- TAB: Stats -->
+            <div id="tab-stats" class="tab-content hidden space-y-6">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <h2 class="text-base font-semibold text-white flex items-center gap-2">
+                            <svg class="icon text-sky-400" viewBox="0 0 576 512" aria-hidden="true"><path d="M512.4 240l-176 0c-17.7 0-32-14.3-32-32l0-176c0-17.7 14.4-32.2 31.9-29.9 107 14.2 191.8 99 206 206 2.3 17.5-12.2 31.9-29.9 31.9zM222.6 37.2c18.1-3.8 33.8 11 33.8 29.5l0 197.3c0 5.6 2 11 5.5 15.3L394 438.7c11.7 14.1 9.2 35.4-6.9 44.1-34.1 18.6-73.2 29.2-114.7 29.2-132.5 0-240-107.5-240-240 0-115.5 81.5-211.9 190.2-234.8zM477.8 288l64 0c18.5 0 33.3 15.7 29.5 33.8-10.2 48.4-35 91.4-69.6 124.2-12.3 11.7-31.6 9.2-42.4-3.9L374.9 340.4c-17.3-20.9-2.4-52.4 24.6-52.4l78.2 0z"/></svg> HAProxy Stats Dashboard
+                        </h2>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="stats-enabled" data-bind="stats.enabled" class="sr-only peer">
+                            <div class="w-11 h-6 bg-slate-800 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600"></div>
+                        </label>
+                    </div>
+                    <div id="statsOptions" class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs transition-opacity">
+                        <div>
+                            <label class="lbl">Bind IP (management interface; 127.0.0.1 = local only)</label>
+                            <input type="text" data-bind="stats.bindIp" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Listen Port</label>
+                            <input type="text" data-bind="stats.port" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">URI Path</label>
+                            <input type="text" data-bind="stats.uri" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Auth (username:password)</label>
+                            <input type="text" data-bind="stats.auth" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Auto Refresh (e.g. 10s)</label>
+                            <input type="text" data-bind="stats.refresh" class="inp font-mono">
+                        </div>
+                        <div>
+                            <label class="lbl">Admin actions allowed from (IP/CIDR, empty = read-only) <span class="text-slate-500">— production</span></label>
+                            <input type="text" data-bind="stats.adminCidr" placeholder="10.0.0.0/24" class="inp font-mono">
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs">
+                        <button onclick="generateStatsPassword()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition flex items-center gap-1">
+                            <svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0 160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17l0 80c0 13.3 10.7 24 24 24l80 0c13.3 0 24-10.7 24-24l0-40 40 0c13.3 0 24-10.7 24-24l0-40 40 0c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z"/></svg> Generate strong password
+                        </button>
+                        <span class="text-slate-500">Uses the browser's crypto RNG; nothing leaves this page.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Panel: Preview -->
+        <div class="lg:w-5/12 flex flex-col space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-full shadow-lg overflow-hidden sticky top-20">
+                <div class="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <svg class="icon text-sky-400" viewBox="0 0 576 512" aria-hidden="true"><path d="M360.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm64.6 136.1c-12.5 12.5-12.5 32.8 0 45.3l73.4 73.4-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3l-96-96c-12.5-12.5-32.8-12.5-45.3 0zm-274.7 0c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 150.6 182.6c12.5-12.5 12.5-32.8 0-45.3z"/></svg>
+                        <span class="text-xs font-semibold text-white tracking-wide">haproxy.cfg</span>
+                        <span id="statusPill" class="text-[11px] px-2 py-0.5 rounded-full border"></span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="copyToClipboard()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded border border-slate-700 transition flex items-center gap-1">
+                            <svg class="icon" id="copyIcon" viewBox="0 0 448 512" aria-hidden="true"><path d="M384 336l-192 0c-8.8 0-16-7.2-16-16l0-256c0-8.8 7.2-16 16-16l133.5 0c4.2 0 8.3 1.7 11.3 4.7l58.5 58.5c3 3 4.7 7.1 4.7 11.3L400 320c0 8.8-7.2 16-16 16zM192 384l192 0c35.3 0 64-28.7 64-64l0-197.5c0-17-6.7-33.3-18.7-45.3L370.7 18.7C358.7 6.7 342.5 0 325.5 0L192 0c-35.3 0-64 28.7-64 64l0 256c0 35.3 28.7 64 64 64zM64 128c-35.3 0-64 28.7-64 64L0 448c0 35.3 28.7 64 64 64l192 0c35.3 0 64-28.7 64-64l0-16-48 0 0 16c0 8.8-7.2 16-16 16L64 464c-8.8 0-16-7.2-16-16l0-256c0-8.8 7.2-16 16-16l16 0 0-48-16 0z"/></svg><svg class="icon text-emerald-400 hidden" id="copyDoneIcon" viewBox="0 0 448 512" aria-hidden="true"><path d="M434.8 70.1c14.3 10.4 17.5 30.4 7.1 44.7l-256 352c-5.5 7.6-14 12.3-23.4 13.1s-18.5-2.7-25.1-9.3l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l101.5 101.5 234-321.7c10.4-14.3 30.4-17.5 44.7-7.1z"/></svg>
+                            <span id="copyText">Copy</span>
+                        </button>
+                        <button onclick="downloadConfigFile()" class="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium rounded transition flex items-center gap-1">
+                            <svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M256 32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 210.7-41.4-41.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 242.7 256 32zM64 320c-35.3 0-64 28.7-64 64l0 32c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-32c0-35.3-28.7-64-64-64l-46.9 0-56.6 56.6c-31.2 31.2-81.9 31.2-113.1 0L110.9 320 64 320zm304 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></svg> Download
+                        </button>
+                    </div>
+                </div>
+                <div class="p-4 bg-slate-950 flex-1 overflow-x-auto min-h-[480px]">
+                    <pre id="configPreview" class="text-xs text-sky-200 font-mono leading-relaxed whitespace-pre"></pre>
+                </div>
+                <div class="px-4 py-2.5 bg-slate-900/80 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
+                    <div class="flex items-center justify-between">
+                        <span class="flex items-center gap-1.5 whitespace-nowrap"><svg class="icon text-slate-500" viewBox="0 0 512 512" aria-hidden="true"><path d="M9.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L146.7 256 9.4 118.6zM224 384l256 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-256 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg> Verify on the server before reload:</span>
+                        <code class="text-slate-300 font-mono bg-slate-950 px-2 py-0.5 rounded border border-slate-800">haproxy -c -f haproxy.cfg</code>
+                    </div>
+                    <p class="text-slate-500">This validator catches logic and syntax mistakes; <span class="font-mono">haproxy -c</span> on the target host is still the final check (cert files, socket dirs, DNS).</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // =====================================================================
+        // Constants & state
+        // =====================================================================
+        const MOZ_INTERMEDIATE_CIPHERS = 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305';
+        const TLS13_SUITES = 'TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256';
+        const PLACEHOLDER_PASSWORDS = ['CHANGE_ME', 'StrongPassword123', 'admin', 'password', 'haproxy'];
+
+        const TLS_MODES = {
+            'none':       { label: 'No TLS to server (plain)',                 directive: '' },
+            'check-ssl':  { label: 'Passthrough: TLS health check only',      directive: ' check-ssl verify none' },
+            'ssl':        { label: 'Re-encrypt (ssl verify none)',            directive: ' ssl verify none' },
+            'ssl-verify': { label: 'Re-encrypt + verify (backend CA file)',   directive: null } // built from be.caFile
+        };
+
+        function defaultState() {
+            return {
+                version: 2,
+                env: 'prod',
+                global: {
+                    maxconn: '10000',
+                    statsSocket: '/run/haproxy/admin.sock mode 660 level admin expose-fd listeners',
+                    user: 'haproxy',
+                    group: 'haproxy',
+                    chroot: '/var/lib/haproxy',
+                    log: '/dev/log local0',
+                    sslMinVer: 'TLSv1.2',
+                    sslCiphers: MOZ_INTERMEDIATE_CIPHERS,
+                    sslCiphersuites: TLS13_SUITES
+                },
+                defaults: {
+                    mode: 'tcp',
+                    retries: '3',
+                    timeoutConnect: '5s',
+                    timeoutClient: '1m',
+                    timeoutServer: '1m',
+                    timeoutTunnel: '1h',
+                    dontlognull: true,
+                    forwardfor: true,
+                    redispatch: true
+                },
+                frontends: [],
+                backends: [],
+                stats: {
+                    enabled: true,
+                    bindIp: '127.0.0.1',
+                    port: '8404',
+                    uri: '/stats',
+                    auth: 'admin:CHANGE_ME',
+                    refresh: '10s',
+                    adminCidr: ''
+                }
+            };
+        }
+
+        let state = defaultState();
+        let lastResult = { errors: [], warnings: [] };
+        let uidCounter = 0;
+        const uid = (p) => `${p}_${Date.now().toString(36)}_${(uidCounter++).toString(36)}`;
+
+        // =====================================================================
+        // Helpers
+        // =====================================================================
+        function esc(v) {
+            return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        const code = (v) => `<span class="font-mono text-white">${esc(v)}</span>`;
+        const stripHtml = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+        function setPath(obj, path, val) {
+            const keys = path.split('.');
+            const last = keys.pop();
+            keys.reduce((o, k) => o[k], obj)[last] = val;
+        }
+        const trim = (v) => String(v ?? '').trim();
+
+        const RE = {
+            name: /^[A-Za-z0-9_.:-]+$/,
+            ipv4: /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/,
+            hostname: /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/,
+            time: /^\d+(us|ms|s|m|h|d)?$/,
+            absPath: /^\/\S*$/,
+            uri: /^\/[^\s]*$/,
+            posInt: /^[1-9]\d*$/,
+            uint: /^\d+$/,
+            ciphers: /^[A-Za-z0-9_:+\-!@=.]+$/,
+            unixName: /^[a-z_][a-z0-9_-]*\$?$/i,
+            stickTable: /^type\s+(ip|ipv6|integer|string(\s+len\s+\d+)?|binary(\s+len\s+\d+)?)\s+size\s+\d+[kmg]?(\s+expire\s+\d+(ms|s|m|h|d)?)?(\s+nopurge)?(\s+store\s+\S+)?$/,
+            logFacility: /^(kern|user|mail|daemon|auth|syslog|lpr|news|uucp|cron|auth2|ftp|ntp|audit|alert|cron2|local[0-7])$/
+        };
+        const isPort = (p) => RE.uint.test(trim(p)) && +p >= 1 && +p <= 65535;
+        const isIPv6 = (s) => s.includes(':') && /^[0-9A-Fa-f:.]+$/.test(s) && (s.match(/::/g) || []).length <= 1 && s.split(':').length <= 8;
+        function isCidr(s) {
+            const parts = s.split('/');
+            if (parts.length > 2) return false;
+            const [ip, m] = parts;
+            if (RE.ipv4.test(ip)) return m === undefined || (/^\d{1,2}$/.test(m) && +m <= 32);
+            if (isIPv6(ip)) return m === undefined || (/^\d{1,3}$/.test(m) && +m <= 128);
+            return false;
+        }
+        const isWildcard = (ip) => ['', '*', '0.0.0.0', '::'].includes(trim(ip));
+        const bindKeyIp = (ip) => (isWildcard(ip) ? '*' : trim(ip));
+        function fmtBind(ip, port) {
+            const i = trim(ip);
+            return `${(i === '' || i === '*') ? '*' : i}:${trim(port)}`;
+        }
+
+        // =====================================================================
+        // Environment profile
+        // =====================================================================
+        function setEnv(env) {
+            state.env = env;
+            renderEnv();
+            updateConfig();
+        }
+
+        function renderEnv() {
+            const prod = state.env === 'prod';
+            const on = 'bg-sky-600 text-white';
+            const off = 'bg-slate-800 text-slate-400 hover:text-slate-200';
+            document.getElementById('env-btn-prod').className = `px-3 py-2 transition whitespace-nowrap ${prod ? on : off}`;
+            document.getElementById('env-btn-test').className = `px-3 py-2 transition whitespace-nowrap ${!prod ? 'bg-amber-600 text-white' : off}`;
+            const info = document.getElementById('envInfo');
+            if (prod) {
+                info.className = 'p-4 rounded-xl text-xs border bg-sky-950/30 border-sky-800/50 text-slate-300';
+                info.innerHTML = `<div class="font-semibold text-sky-300 mb-1"><svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M256 0c4.6 0 9.2 1 13.4 2.9L457.8 82.8c22 9.3 38.4 31 38.3 57.2-.5 99.2-41.3 280.7-213.6 363.2-16.7 8-36.1 8-52.8 0-172.4-82.5-213.1-264-213.6-363.2-.1-26.2 16.3-47.9 38.3-57.2L242.7 2.9C246.9 1 251.4 0 256 0zm0 66.8l0 378.1c138-66.8 175.1-214.8 176-303.4l-176-74.6 0 0z"/></svg> Production profile</div>
+                    Pinned TLS cipher lists, TLS tickets off, HSTS on HTTPS frontends, stats page read-only unless an admin CIDR is set, version hidden.
+                    Security issues (placeholder passwords, unverified backend TLS, stats exposed on all interfaces) are treated as <b>errors</b>.`;
+            } else {
+                info.className = 'p-4 rounded-xl text-xs border bg-amber-950/30 border-amber-800/50 text-slate-300';
+                info.innerHTML = `<div class="font-semibold text-amber-300 mb-1"><svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M288 0L128 0C110.3 0 96 14.3 96 32s14.3 32 32 32L128 215.5 7.5 426.3C2.6 435 0 444.7 0 454.7 0 486.4 25.6 512 57.3 512l333.4 0c31.6 0 57.3-25.6 57.3-57.3 0-10-2.6-19.8-7.5-28.4L320 215.5 320 64c17.7 0 32-14.3 32-32S337.7 0 320 0L288 0zM192 215.5l0-151.5 64 0 0 151.5c0 11.1 2.9 22.1 8.4 31.8l41.6 72.7-164 0 41.6-72.7c5.5-9.7 8.4-20.6 8.4-31.8z"/></svg> Test profile — simplified</div>
+                    Routing, modes, backends and health-check types are <b>identical to production</b> so the test proves the real design.
+                    Simplified: OpenSSL default ciphers (only minimum TLS version kept), no HSTS, authenticated stats users get admin,
+                    faster health checks (2s / fall 2 / rise 1) with health-check logging. Security findings are downgraded to warnings.`;
+            }
+        }
+
+        // =====================================================================
+        // Tabs
+        // =====================================================================
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('border-sky-500', 'text-sky-400', 'bg-slate-900/60');
+                btn.classList.add('border-transparent', 'text-slate-400');
+            });
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-btn-${tabId}`);
+            activeBtn.classList.add('border-sky-500', 'text-sky-400', 'bg-slate-900/60');
+            activeBtn.classList.remove('border-transparent', 'text-slate-400');
+        }
+
+        // =====================================================================
+        // Static form <-> state (one direction each way)
+        // =====================================================================
+        function bindForm() {
+            document.querySelectorAll('[data-bind]').forEach(el => {
+                const ev = (el.type === 'checkbox' || el.tagName === 'SELECT') ? 'change' : 'input';
+                el.addEventListener(ev, () => {
+                    setPath(state, el.dataset.bind, el.type === 'checkbox' ? el.checked : el.value);
+                    updateConfig();
+                });
+            });
+        }
+
+        function syncFormFromState() {
+            document.querySelectorAll('[data-bind]').forEach(el => {
+                const v = getPath(state, el.dataset.bind);
+                if (el.type === 'checkbox') el.checked = !!v;
+                else el.value = v ?? '';
+            });
+            renderEnv();
+        }
+
+        function renderAll() {
+            syncFormFromState();
+            renderFrontends();
+            renderBackends();
+            updateConfig();
+        }
+
+        // =====================================================================
+        // Frontends
+        // =====================================================================
+        function addFrontend() {
+            const n = state.frontends.length + 1;
+            state.frontends.push({
+                id: uid('fe'),
+                name: `fe_new_${n}`,
+                bindIp: '*',
+                bindPort: String(8000 + n),
+                mode: state.defaults.mode,
+                defaultBackend: state.backends[0] ? state.backends[0].name : '',
+                sslCrt: '',
+                redirectHttp: false
+            });
+            renderFrontends();
+            updateConfig();
+        }
+
+        function removeFrontend(id) {
+            state.frontends = state.frontends.filter(f => f.id !== id);
+            renderFrontends();
+            updateConfig();
+        }
+
+        function updFe(id, prop, val, rerender = false) {
+            const fe = state.frontends.find(f => f.id === id);
+            if (!fe) return;
+            fe[prop] = val;
+            if (rerender) renderFrontends();
+            updateConfig();
+        }
+
+        function renderFrontends() {
+            const container = document.getElementById('frontendsContainer');
+            document.getElementById('badge-frontends').innerText = state.frontends.length;
+            if (state.frontends.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 border-2 border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">No frontends configured yet. Click "Add Frontend" to create one.</div>`;
+                return;
+            }
+            container.innerHTML = state.frontends.map((fe, index) => {
+                const id = esc(fe.id);
+                const backendOptions = state.backends.map(b =>
+                    `<option value="${esc(b.name)}" ${fe.defaultBackend === b.name ? 'selected' : ''}>${esc(b.name)} (${esc(b.mode)})</option>`).join('');
+                const missing = fe.defaultBackend && !state.backends.some(b => b.name === fe.defaultBackend)
+                    ? `<option value="${esc(fe.defaultBackend)}" selected>${esc(fe.defaultBackend)} (missing!)</option>` : '';
+                return `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-sky-950 text-sky-400 text-xs font-mono rounded border border-sky-800">FE #${index + 1}</span>
+                            <input type="text" value="${esc(fe.name)}" onchange="updFe('${id}','name',this.value.trim())" class="bg-slate-950 border border-slate-800 text-sm font-semibold text-white px-2 py-1 rounded font-mono">
+                        </div>
+                        <button onclick="removeFrontend('${id}')" class="text-rose-400 hover:text-rose-300 text-xs p-1"><svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M136.7 5.9L128 32 32 32C14.3 32 0 46.3 0 64S14.3 96 32 96l384 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0-8.7-26.1C306.9-7.2 294.7-16 280.9-16L167.1-16c-13.8 0-26 8.8-30.4 21.9zM416 144L32 144 53.1 467.1C54.7 492.4 75.7 512 101 512L347 512c25.3 0 46.3-19.6 47.9-44.9L416 144z"/></svg> Remove</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Bind IP (* = all)</label>
+                            <input type="text" value="${esc(fe.bindIp)}" onchange="updFe('${id}','bindIp',this.value.trim())" class="inp font-mono"></div>
+                        <div><label class="lbl">Bind Port</label>
+                            <input type="text" value="${esc(fe.bindPort)}" onchange="updFe('${id}','bindPort',this.value.trim())" class="inp font-mono"></div>
+                        <div><label class="lbl">Mode</label>
+                            <select onchange="updFe('${id}','mode',this.value,true)" class="inp">
+                                <option value="tcp" ${fe.mode === 'tcp' ? 'selected' : ''}>tcp (L4)</option>
+                                <option value="http" ${fe.mode === 'http' ? 'selected' : ''}>http (L7)</option>
+                            </select></div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div><label class="lbl">Default Backend (mode must match)</label>
+                            <select onchange="updFe('${id}','defaultBackend',this.value)" class="inp font-mono">
+                                <option value="">-- Select Backend Pool --</option>${missing}${backendOptions}
+                            </select></div>
+                        <div><label class="lbl">TLS Certificate PEM (empty = no TLS termination / passthrough)</label>
+                            <input type="text" placeholder="/etc/haproxy/certs/site.pem" value="${esc(fe.sslCrt)}" onchange="updFe('${id}','sslCrt',this.value.trim())" class="inp font-mono"></div>
+                    </div>
+                    ${fe.mode === 'http' ? `
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" ${fe.redirectHttp ? 'checked' : ''} onchange="updFe('${id}','redirectHttp',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                        Also listen on port 80 and redirect HTTP → HTTPS (requires a certificate)
+                    </label>` : ''}
+                </div>`;
+            }).join('');
+        }
+
+        // =====================================================================
+        // Backends
+        // =====================================================================
+        function newServer(be) {
+            const n = be.servers.length + 1;
+            return { name: `srv${n}`, ip: `10.0.0.${10 + n}`, port: be.servers[0] ? be.servers[0].port : '80', weight: '', check: true, backup: false, tls: be.servers[0] ? be.servers[0].tls : 'none' };
+        }
+
+        function addBackend() {
+            const n = state.backends.length + 1;
+            const be = { id: uid('be'), name: `be_new_${n}`, mode: state.defaults.mode, balance: 'roundrobin', stickTable: '', healthCheck: 'tcp', checkParam: '', caFile: '', shutdownSessions: false, ipSteeringRules: [], servers: [] };
+            be.servers.push(newServer(be));
+            state.backends.push(be);
+            renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function removeBackend(id) {
+            state.backends = state.backends.filter(b => b.id !== id);
+            renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function updBe(id, prop, val, rerender = false) {
+            const be = state.backends.find(b => b.id === id);
+            if (!be) return;
+            if (prop === 'name' && be.name !== val) {
+                // keep frontend references in sync with a rename
+                state.frontends.forEach(fe => { if (fe.defaultBackend === be.name) fe.defaultBackend = val; });
+            }
+            be[prop] = val;
+            if (rerender) renderBackends();
+            renderFrontends();
+            updateConfig();
+        }
+
+        function addServer(beId) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.servers.push(newServer(be));
+            renderBackends();
+            updateConfig();
+        }
+
+        function updSrv(beId, idx, prop, val) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.servers[idx]) return;
+            if (prop === 'name') {
+                const old = be.servers[idx].name;
+                (be.ipSteeringRules || []).forEach(r => { if (r.targetServer === old) r.targetServer = val; });
+            }
+            be.servers[idx][prop] = val;
+            renderBackends();
+            updateConfig();
+        }
+
+        function removeServer(beId, idx) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.servers.splice(idx, 1);
+            renderBackends();
+            updateConfig();
+        }
+
+        function addSteer(beId) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be) return;
+            be.ipSteeringRules = be.ipSteeringRules || [];
+            be.ipSteeringRules.push({ sourceIp: '', targetServer: '' });
+            renderBackends();
+            updateConfig();
+        }
+
+        function updSteer(beId, idx, prop, val) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.ipSteeringRules || !be.ipSteeringRules[idx]) return;
+            be.ipSteeringRules[idx][prop] = val;
+            updateConfig();
+        }
+
+        function removeSteer(beId, idx) {
+            const be = state.backends.find(b => b.id === beId);
+            if (!be || !be.ipSteeringRules) return;
+            be.ipSteeringRules.splice(idx, 1);
+            renderBackends();
+            updateConfig();
+        }
+
+        function renderBackends() {
+            const container = document.getElementById('backendsContainer');
+            document.getElementById('badge-backends').innerText = state.backends.length;
+            if (state.backends.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 border-2 border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">No backends configured yet. Click "Add Backend" to create one.</div>`;
+                return;
+            }
+            container.innerHTML = state.backends.map((be, index) => {
+                const id = esc(be.id);
+                const paramLabel = { http: 'Health check path (e.g. /health)', mysql: 'MySQL check user (no password)', pgsql: 'PostgreSQL check user' }[be.healthCheck];
+                const servers = be.servers.map((srv, sIdx) => `
+                    <div class="bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-xs space-y-2">
+                        <div class="grid grid-cols-12 gap-2 items-center">
+                            <div class="col-span-3"><input type="text" placeholder="name" value="${esc(srv.name)}" onchange="updSrv('${id}',${sIdx},'name',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-4"><input type="text" placeholder="IP / hostname" value="${esc(srv.ip)}" onchange="updSrv('${id}',${sIdx},'ip',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-2"><input type="text" placeholder="port" value="${esc(srv.port)}" onchange="updSrv('${id}',${sIdx},'port',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-2"><input type="text" placeholder="weight" title="Weight 0-256 (empty = default 1)" value="${esc(srv.weight)}" onchange="updSrv('${id}',${sIdx},'weight',this.value.trim())" class="inp font-mono"></div>
+                            <div class="col-span-1 text-right"><button onclick="removeServer('${id}',${sIdx})" class="text-slate-500 hover:text-rose-400 p-1" title="Remove server"><svg class="icon" viewBox="0 0 384 512" aria-hidden="true"><path d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></button></div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-4 text-slate-400">
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${srv.check ? 'checked' : ''} onchange="updSrv('${id}',${sIdx},'check',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500"><span class="font-mono">check</span></label>
+                            <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${srv.backup ? 'checked' : ''} onchange="updSrv('${id}',${sIdx},'backup',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500"><span class="font-mono">backup</span></label>
+                            <label class="flex items-center gap-2">TLS to server:
+                                <select onchange="updSrv('${id}',${sIdx},'tls',this.value)" class="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200">
+                                    ${Object.entries(TLS_MODES).map(([k, v]) => `<option value="${k}" ${srv.tls === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+                                </select></label>
+                        </div>
+                    </div>`).join('');
+
+                const steering = (be.ipSteeringRules || []).map((rule, sIdx) => `
+                    <div class="grid grid-cols-12 gap-2 items-center text-xs">
+                        <div class="col-span-5"><input type="text" placeholder="Client IP / CIDR (space-separated)" value="${esc(rule.sourceIp)}" onchange="updSteer('${id}',${sIdx},'sourceIp',this.value.trim())" class="inp font-mono"></div>
+                        <div class="col-span-1 text-center font-mono text-slate-500">➜</div>
+                        <div class="col-span-5"><select onchange="updSteer('${id}',${sIdx},'targetServer',this.value)" class="inp font-mono">
+                            <option value="">-- Select Server --</option>
+                            ${be.servers.map(s => `<option value="${esc(s.name)}" ${rule.targetServer === s.name ? 'selected' : ''}>${esc(s.name)} (${esc(s.ip)}:${esc(s.port)})</option>`).join('')}
+                            ${rule.targetServer && !be.servers.some(s => s.name === rule.targetServer) ? `<option value="${esc(rule.targetServer)}" selected>${esc(rule.targetServer)} (missing!)</option>` : ''}
+                        </select></div>
+                        <div class="col-span-1 text-right"><button onclick="removeSteer('${id}',${sIdx})" class="text-slate-500 hover:text-rose-400 p-1"><svg class="icon" viewBox="0 0 384 512" aria-hidden="true"><path d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></button></div>
+                    </div>`).join('');
+
+                return `
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-sky-950 text-sky-400 text-xs font-mono rounded border border-sky-800">BE #${index + 1}</span>
+                            <input type="text" value="${esc(be.name)}" onchange="updBe('${id}','name',this.value.trim(),true)" class="bg-slate-950 border border-slate-800 text-sm font-semibold text-white px-2 py-1 rounded font-mono">
+                        </div>
+                        <button onclick="removeBackend('${id}')" class="text-rose-400 hover:text-rose-300 text-xs p-1"><svg class="icon" viewBox="0 0 448 512" aria-hidden="true"><path d="M136.7 5.9L128 32 32 32C14.3 32 0 46.3 0 64S14.3 96 32 96l384 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0-8.7-26.1C306.9-7.2 294.7-16 280.9-16L167.1-16c-13.8 0-26 8.8-30.4 21.9zM416 144L32 144 53.1 467.1C54.7 492.4 75.7 512 101 512L347 512c25.3 0 46.3-19.6 47.9-44.9L416 144z"/></svg> Remove</button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Mode</label>
+                            <select onchange="updBe('${id}','mode',this.value,true)" class="inp">
+                                <option value="tcp" ${be.mode === 'tcp' ? 'selected' : ''}>tcp (L4)</option>
+                                <option value="http" ${be.mode === 'http' ? 'selected' : ''}>http (L7)</option>
+                            </select></div>
+                        <div><label class="lbl">Balance Algorithm</label>
+                            <select onchange="updBe('${id}','balance',this.value)" class="inp font-mono">
+                                ${['source', 'roundrobin', 'leastconn', 'first'].map(a => `<option value="${a}" ${be.balance === a ? 'selected' : ''}>${a}${a === 'source' ? ' (client IP hash)' : ''}</option>`).join('')}
+                            </select></div>
+                        <div><label class="lbl">Stick Table (empty = no stickiness)</label>
+                            <input type="text" value="${esc(be.stickTable)}" onchange="updBe('${id}','stickTable',this.value.trim())" class="inp font-mono" placeholder="type ip size 200k expire 30m"></div>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        <div><label class="lbl">Health Check Type</label>
+                            <select onchange="updBe('${id}','healthCheck',this.value,true)" class="inp">
+                                <option value="tcp" ${be.healthCheck === 'tcp' ? 'selected' : ''}>TCP / TLS handshake</option>
+                                <option value="http" ${be.healthCheck === 'http' ? 'selected' : ''}>HTTP GET (2xx/3xx up)</option>
+                                <option value="mysql" ${be.healthCheck === 'mysql' ? 'selected' : ''}>MySQL / MariaDB</option>
+                                <option value="pgsql" ${be.healthCheck === 'pgsql' ? 'selected' : ''}>PostgreSQL</option>
+                            </select></div>
+                        <div>${paramLabel ? `<label class="lbl">${paramLabel}</label>
+                            <input type="text" value="${esc(be.checkParam)}" onchange="updBe('${id}','checkParam',this.value.trim())" class="inp font-mono">` : ''}</div>
+                        <div><label class="lbl">CA file (for "Re-encrypt + verify")</label>
+                            <input type="text" value="${esc(be.caFile)}" placeholder="/etc/ssl/certs/internal-ca.pem" onchange="updBe('${id}','caFile',this.value.trim())" class="inp font-mono"></div>
+                    </div>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" ${be.shutdownSessions ? 'checked' : ''} onchange="updBe('${id}','shutdownSessions',this.checked)" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+                        <span>Kill existing sessions when a server is marked down (<span class="font-mono">on-marked-down shutdown-sessions</span>), recommended for databases with a backup server</span>
+                    </label>
+
+                    <div class="pt-2 border-t border-slate-800/60 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-300">Servers</span>
+                            <button onclick="addServer('${id}')" class="text-sky-400 hover:text-sky-300 text-xs flex items-center gap-1"><svg class="icon text-[10px]" viewBox="0 0 448 512" aria-hidden="true"><path d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></svg> Add Server</button>
+                        </div>
+                        <div class="space-y-2">${servers || '<div class="text-xs text-slate-500">No servers.</div>'}</div>
+                    </div>
+
+                    <div class="space-y-3 bg-slate-950/40 p-3 rounded-lg border border-slate-800">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <span class="text-xs font-semibold text-sky-400 flex items-center gap-1.5"><svg class="icon" viewBox="0 0 512 512" aria-hidden="true"><path d="M512 96c0 50.2-59.1 125.1-84.6 155-3.8 4.4-9.4 6.1-14.5 5L320 256c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c53 0 96 43 96 96s-43 96-96 96l-276.4 0c8.7-9.9 19.3-22.6 30-36.8 6.3-8.4 12.8-17.6 19-27.2L416 448c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0c-53 0-96-43-96-96s43-96 96-96l39.8 0c-21-31.5-39.8-67.7-39.8-96 0-53 43-96 96-96s96 43 96 96zM117.1 489.1c-3.8 4.3-7.2 8.1-10.1 11.3l-1.8 2-.2-.2c-6 4.6-14.6 4-20-1.8-25.2-27.4-85-97.9-85-148.4 0-53 43-96 96-96s96 43 96 96c0 30-21.1 67-43.5 97.9-10.7 14.7-21.7 28-30.8 38.5l-.6 .7zM128 352a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zM416 128a32 32 0 1 0 0-64 32 32 0 1 0 0 64z"/></svg> Source IP Steering (use-server)</span>
+                                <p class="text-[11px] text-slate-400">Pin client IPs to a server in this backend. If that server is down, the rule is skipped and normal balancing applies.</p>
+                            </div>
+                            <button onclick="addSteer('${id}')" class="px-2.5 py-1 bg-sky-950 hover:bg-sky-900 border border-sky-800 text-sky-300 text-xs rounded transition flex items-center gap-1 whitespace-nowrap shrink-0"><svg class="icon text-[10px]" viewBox="0 0 448 512" aria-hidden="true"><path d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></svg> Add IP Rule</button>
+                        </div>
+                        <div class="space-y-2">${steering}</div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // =====================================================================
+        // Validation
+        // =====================================================================
+        function validate(s = state) {
+            const errors = [];
+            const warnings = [];
+            const prod = s.env === 'prod';
+            const sec = (msg) => (prod ? errors : warnings).push(msg); // security finding: error in prod, warning in test
+            const g = s.global, d = s.defaults, st = s.stats;
+
+            // ---- global
+            if (!RE.posInt.test(trim(g.maxconn))) errors.push(`Global maxconn must be a positive integer (got ${code(g.maxconn)}).`);
+            if (trim(g.user) && !RE.unixName.test(trim(g.user))) errors.push(`Global user ${code(g.user)} is not a valid Unix user name.`);
+            if (trim(g.group) && !RE.unixName.test(trim(g.group))) errors.push(`Global group ${code(g.group)} is not a valid Unix group name.`);
+            if (trim(g.chroot) && !RE.absPath.test(trim(g.chroot))) errors.push(`Chroot must be an absolute path (got ${code(g.chroot)}).`);
+            if (trim(g.statsSocket)) {
+                const sockPath = trim(g.statsSocket).split(/\s+/)[0];
+                if (!RE.absPath.test(sockPath)) errors.push(`Stats socket path must be absolute (got ${code(sockPath)}).`);
+                else if (!sockPath.startsWith('/run/haproxy/') && !sockPath.startsWith('/var/run/haproxy/') && !sockPath.startsWith('/var/lib/haproxy/'))
+                    warnings.push(`Stats socket ${code(sockPath)}: the directory must exist and be writable at startup. The Debian/Ubuntu package provides ${code('/run/haproxy/')}.`);
+            }
+            if (!trim(g.log)) {
+                warnings.push('No global log target: nothing will be logged.');
+            } else {
+                const [target, facility, ...rest] = trim(g.log).split(/\s+/);
+                const targetOk = RE.absPath.test(target) || /^(udp@|tcp@)?[\w.-]+(:\d+)?$/.test(target) || target === 'stdout' || target === 'stderr';
+                if (!targetOk) errors.push(`Log target ${code(target)} is not a socket path or address.`);
+                if (!facility || !RE.logFacility.test(facility)) errors.push(`Log line needs a valid syslog facility after the target (e.g. ${code('/dev/log local0')}).`);
+                if (rest.length > 2) errors.push(`Log line has too many arguments: ${code(g.log)}.`);
+                if (/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(target))
+                    warnings.push(`Log target ${code(target)} needs rsyslog listening on UDP 514, which is <b>off by default</b> on Ubuntu/Debian. ${code('/dev/log')} works out of the box with the haproxy package (it ships a socket inside the chroot).`);
+            }
+            if (prod) {
+                if (!trim(g.sslCiphers)) warnings.push('No TLS ≤1.2 cipher list pinned in production; OpenSSL defaults will be used.');
+                else if (!RE.ciphers.test(trim(g.sslCiphers))) errors.push('Cipher list contains invalid characters (spaces are not allowed).');
+                if (trim(g.sslCiphersuites) && !RE.ciphers.test(trim(g.sslCiphersuites))) errors.push('TLS 1.3 ciphersuites contain invalid characters.');
+                if (trim(g.sslCiphers) && /(RC4|3DES|DES-CBC|MD5|NULL|EXPORT|aNULL)/i.test(g.sslCiphers) && !/!(RC4|3DES|MD5|NULL|EXPORT|aNULL)/i.test(g.sslCiphers))
+                    errors.push('Cipher list includes broken ciphers (RC4/3DES/MD5/NULL/EXPORT).');
+            }
+
+            // ---- defaults
+            if (!RE.uint.test(trim(d.retries))) errors.push(`Defaults retries must be a non-negative integer (got ${code(d.retries)}).`);
+            [['timeoutConnect', 'timeout connect'], ['timeoutClient', 'timeout client'], ['timeoutServer', 'timeout server']].forEach(([k, label]) => {
+                if (!trim(d[k])) errors.push(`${code(label)} is missing. HAProxy warns and the proxy can hang on dead peers forever.`);
+                else if (!RE.time.test(trim(d[k]))) errors.push(`${code(label)} ${code(d[k])} is not a valid time (use e.g. 5s, 30s, 1m, 1h).`);
+            });
+            if (trim(d.timeoutTunnel) && !RE.time.test(trim(d.timeoutTunnel))) errors.push(`${code('timeout tunnel')} ${code(d.timeoutTunnel)} is not a valid time.`);
+            const toMs = (t) => {
+                const m = /^(\d+)(us|ms|s|m|h|d)?$/.exec(trim(t)); if (!m) return NaN;
+                return +m[1] * ({ us: 0.001, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2] || 'ms']);
+            };
+            const anyHttpFe = s.frontends.some(fe => fe.mode === 'http');
+            if (anyHttpFe && toMs(d.timeoutClient) > 300000)
+                warnings.push(`${code('timeout client ' + d.timeoutClient)} applies to HTTP frontends too and makes slow-client (slowloris) attacks cheap. Keep it ≤ 1m and use ${code('timeout tunnel')} for long sessions.`);
+
+            // ---- names
+            const feNames = new Map(), beNames = new Map();
+            s.frontends.forEach(fe => {
+                const n = trim(fe.name);
+                if (!n) errors.push('A frontend has no name.');
+                else if (!RE.name.test(n)) errors.push(`Frontend name ${code(n)} may only contain letters, digits, ${code('_ - . :')}.`);
+                feNames.set(n, (feNames.get(n) || 0) + 1);
+            });
+            s.backends.forEach(be => {
+                const n = trim(be.name);
+                if (!n) errors.push('A backend has no name.');
+                else if (!RE.name.test(n)) errors.push(`Backend name ${code(n)} may only contain letters, digits, ${code('_ - . :')}.`);
+                beNames.set(n, (beNames.get(n) || 0) + 1);
+            });
+            feNames.forEach((c, n) => { if (n && c > 1) errors.push(`Duplicate frontend name ${code(n)}.`); });
+            beNames.forEach((c, n) => { if (n && c > 1) errors.push(`Duplicate backend name ${code(n)}.`); });
+            if (st.enabled && (feNames.has('stats') || beNames.has('stats')))
+                errors.push(`A frontend/backend is named ${code('stats')}, which collides with the ${code('listen stats')} section.`);
+
+            // ---- binds
+            const binds = []; // {ip, port, owner}
+            const addBind = (ip, port, owner) => binds.push({ ip: bindKeyIp(ip), port: trim(port), owner });
+            const checkBindIp = (ip, owner) => {
+                const i = trim(ip);
+                if (isWildcard(i)) return true;
+                if (RE.ipv4.test(i) || isIPv6(i)) return true;
+                errors.push(`${owner}: bind IP ${code(i)} is not a valid IPv4/IPv6 address (use ${code('*')} for all).`);
+                return false;
+            };
+
+            if (s.frontends.length === 0) {
+                (st.enabled ? warnings : errors).push(st.enabled
+                    ? 'No frontends: HAProxy will only serve the stats page.'
+                    : 'No frontends and stats disabled: HAProxy has no listener and will refuse to start.');
+            }
+
+            s.frontends.forEach(fe => {
+                const owner = `Frontend ${code(fe.name)}`;
+                checkBindIp(fe.bindIp, owner);
+                if (!isPort(fe.bindPort)) errors.push(`${owner}: bind port ${code(fe.bindPort)} must be 1–65535.`);
+                else addBind(fe.bindIp, fe.bindPort, owner);
+
+                const crt = trim(fe.sslCrt);
+                if (crt && !RE.absPath.test(crt)) errors.push(`${owner}: certificate path ${code(crt)} must be absolute (a PEM with certificate, chain and private key, or a directory of them).`);
+
+                if (fe.mode === 'http' && fe.redirectHttp) {
+                    if (!crt) errors.push(`${owner}: HTTP→HTTPS redirect is on but there is no certificate, so every request would redirect in a loop.`);
+                    else if (trim(fe.bindPort) === '80') errors.push(`${owner}: the TLS bind is on port 80 and the redirect also binds port 80.`);
+                    else addBind(fe.bindIp, '80', `${owner} (redirect)`);
+                }
+                if (fe.mode === 'http' && !crt && trim(fe.bindPort) === '443')
+                    warnings.push(`${owner}: HTTP mode on port 443 without a certificate. Browsers will speak TLS and get garbage back.`);
+
+                // backend reference
+                if (!trim(fe.defaultBackend)) {
+                    errors.push(`${owner} has no default backend: every connection would be rejected (503 / reset).`);
+                } else {
+                    const be = s.backends.find(b => b.name === fe.defaultBackend);
+                    if (!be) {
+                        errors.push(`${owner} points to backend ${code(fe.defaultBackend)}, which does not exist.`);
+                    } else {
+                        if (be.mode !== fe.mode)
+                            errors.push(`${owner} is ${code('mode ' + fe.mode)} but backend ${code(be.name)} is ${code('mode ' + be.mode)}. HAProxy refuses to start with a mode mismatch.`);
+                        // TLS layering between frontend and backend servers
+                        be.servers.forEach(srv => {
+                            const t = srv.tls || 'none';
+                            if (fe.mode === 'tcp' && !crt && (t === 'ssl' || t === 'ssl-verify'))
+                                errors.push(`${owner} passes TLS through untouched, but server ${code(be.name + '/' + srv.name)} re-encrypts it (${code('ssl')}). The client's TLS gets wrapped in a second TLS layer and the server cannot read it. Use "Passthrough: TLS health check only".`);
+                            if (crt && t === 'check-ssl')
+                                errors.push(`${owner} terminates TLS, so server ${code(be.name + '/' + srv.name)} receives plaintext, yet it is health-checked as a TLS server. Use "Re-encrypt" if the server expects TLS, or "No TLS" if it expects plaintext.`);
+                            if (fe.mode === 'tcp' && crt && t === 'none' && trim(srv.port) === '443')
+                                warnings.push(`${owner} terminates TLS and sends plaintext to ${code(be.name + '/' + srv.name)} on port 443. If the server expects HTTPS (e.g. RD Gateway), set "Re-encrypt".`);
+                        });
+                    }
+                }
+            });
+
+            if (st.enabled) {
+                const owner = `Stats (${code('listen stats')})`;
+                checkBindIp(st.bindIp, owner);
+                if (!isPort(st.port)) errors.push(`${owner}: port ${code(st.port)} must be 1–65535.`);
+                else addBind(st.bindIp, st.port, owner);
+                if (!RE.uri.test(trim(st.uri))) errors.push(`${owner}: URI must start with ${code('/')} and contain no spaces.`);
+                if (trim(st.refresh) && !RE.time.test(trim(st.refresh))) errors.push(`${owner}: refresh ${code(st.refresh)} is not a valid time.`);
+                const auth = trim(st.auth);
+                if (!auth) {
+                    sec(`${owner} has no authentication: anyone who reaches the port can read it${prod ? '' : ' and use admin actions'}.`);
+                } else {
+                    const m = /^([^:\s]+):(\S+)$/.exec(auth);
+                    if (!m) errors.push(`${owner}: auth must be ${code('user:password')} with no spaces.`);
+                    else {
+                        const pw = m[2];
+                        if (PLACEHOLDER_PASSWORDS.includes(pw)) sec(`${owner}: the password is a placeholder (${code(pw)}). Click "Generate strong password".`);
+                        else if (pw.length < 12) warnings.push(`${owner}: password is shorter than 12 characters.`);
+                    }
+                }
+                if (isWildcard(st.bindIp)) sec(`${owner} listens on all interfaces. Bind it to a management IP (or 127.0.0.1 and reach it via SSH tunnel).`);
+                if (trim(st.adminCidr)) {
+                    trim(st.adminCidr).split(/\s+/).forEach(c => { if (!isCidr(c)) errors.push(`${owner}: admin source ${code(c)} is not a valid IP/CIDR.`); });
+                }
+            }
+
+            // bind conflicts
+            for (let i = 0; i < binds.length; i++) {
+                for (let j = i + 1; j < binds.length; j++) {
+                    const a = binds[i], b = binds[j];
+                    if (a.port !== b.port) continue;
+                    if (a.ip === b.ip)
+                        errors.push(`${a.owner} and ${b.owner} both bind ${code(fmtBind(a.ip, a.port))}. HAProxy (with SO_REUSEPORT) would start and randomly split connections between them.`);
+                    else if (a.ip === '*' || b.ip === '*')
+                        warnings.push(`${a.owner} (${code(fmtBind(a.ip, a.port))}) and ${b.owner} (${code(fmtBind(b.ip, b.port))}) overlap on port ${a.port}; the more specific address wins. Make sure that is intended.`);
+                }
+            }
+
+            // ---- backends
+            s.backends.forEach(be => {
+                const owner = `Backend ${code(be.name)}`;
+                const used = s.frontends.some(fe => fe.defaultBackend === be.name);
+                if (!used) warnings.push(`${owner} is not used by any frontend.`);
+
+                if (be.servers.length === 0) errors.push(`${owner} has no servers: all its traffic gets 503 / reset.`);
+                else if (be.servers.every(sv => sv.backup)) warnings.push(`${owner}: every server is marked backup, so no server is active until a primary exists.`);
+
+                if (be.stickTable && !RE.stickTable.test(trim(be.stickTable)))
+                    warnings.push(`${owner}: stick-table ${code(be.stickTable)} does not look like ${code('type ip size 200k expire 30m')}. Check the syntax.`);
+
+                if ((be.healthCheck === 'mysql' || be.healthCheck === 'pgsql') && be.mode !== 'tcp')
+                    errors.push(`${owner}: ${be.healthCheck} health checks require ${code('mode tcp')}.`);
+                if ((be.healthCheck === 'mysql' || be.healthCheck === 'pgsql') && !RE.name.test(trim(be.checkParam)))
+                    errors.push(`${owner}: ${be.healthCheck} health check needs a user name (create it on the database without a password, allowed from the HAProxy IP).`);
+                if (be.healthCheck === 'http' && !RE.uri.test(trim(be.checkParam)))
+                    errors.push(`${owner}: HTTP health check path must start with ${code('/')} (got ${code(be.checkParam || '(empty)')}).`);
+                if (be.servers.length && be.servers.every(sv => !sv.check))
+                    warnings.push(`${owner}: no server has ${code('check')} enabled, so dead servers keep receiving traffic.`);
+
+                const srvNames = new Map();
+                be.servers.forEach(sv => {
+                    const so = `Server ${code(be.name + '/' + sv.name)}`;
+                    const n = trim(sv.name);
+                    if (!n) errors.push(`${owner}: a server has no name.`);
+                    else if (!RE.name.test(n)) errors.push(`${so}: name may only contain letters, digits, ${code('_ - . :')}.`);
+                    srvNames.set(n, (srvNames.get(n) || 0) + 1);
+
+                    const ip = trim(sv.ip);
+                    if (!ip) errors.push(`${so}: address is empty.`);
+                    else if (!RE.ipv4.test(ip) && !isIPv6(ip)) {
+                        if (/^[\d.]+$/.test(ip)) errors.push(`${so}: ${code(ip)} is not a valid IPv4 address.`);
+                        else if (RE.hostname.test(ip)) warnings.push(`${so}: hostname ${code(ip)} is resolved once at startup; if DNS fails then, HAProxy refuses to start.`);
+                        else errors.push(`${so}: ${code(ip)} is not a valid IP address or hostname.`);
+                    }
+                    if (!isPort(sv.port)) errors.push(`${so}: port ${code(sv.port)} must be 1–65535.`);
+                    if (trim(sv.weight) && !(RE.uint.test(trim(sv.weight)) && +sv.weight <= 256)) errors.push(`${so}: weight must be 0–256.`);
+
+                    const t = sv.tls || 'none';
+                    if (!TLS_MODES[t]) errors.push(`${so}: unknown TLS mode ${code(t)}.`);
+                    if (t === 'check-ssl' && !sv.check) warnings.push(`${so}: "TLS health check only" has no effect without ${code('check')}.`);
+                    if (t === 'check-ssl' && be.mode === 'http') errors.push(`${so}: an HTTP backend sends plaintext HTTP, but the server is checked as TLS. Use "Re-encrypt".`);
+                    if (t === 'ssl-verify' && !RE.absPath.test(trim(be.caFile))) errors.push(`${so}: "Re-encrypt + verify" needs an absolute CA file path on the backend.`);
+                    if (t === 'ssl') sec(`${so}: re-encrypts with ${code('verify none')}, so a spoofed backend would not be detected. Use "Re-encrypt + verify" with your internal CA.`);
+                    if (t === 'none' && be.mode === 'http' && trim(sv.port) === '443') warnings.push(`${so}: plain HTTP to port 443. If the server expects HTTPS, choose "Re-encrypt".`);
+                });
+                srvNames.forEach((c, n) => { if (n && c > 1) errors.push(`${owner}: duplicate server name ${code(n)}.`); });
+
+                // steering
+                const seenSrc = new Set();
+                (be.ipSteeringRules || []).forEach((r, i) => {
+                    const ro = `${owner} steering rule #${i + 1}`;
+                    const src = trim(r.sourceIp);
+                    if (!src && !r.targetServer) { warnings.push(`${ro} is empty and is skipped.`); return; }
+                    if (!src) { errors.push(`${ro}: client IP/CIDR is empty.`); }
+                    else src.split(/\s+/).forEach(tok => {
+                        if (!isCidr(tok)) errors.push(`${ro}: ${code(tok)} is not a valid IP or CIDR.`);
+                        else if (seenSrc.has(tok)) warnings.push(`${ro}: ${code(tok)} is already steered by an earlier rule; the first match wins.`);
+                        seenSrc.add(tok);
+                    });
+                    if (!r.targetServer) errors.push(`${ro}: no target server selected.`);
+                    else if (!be.servers.some(sv => sv.name === r.targetServer)) errors.push(`${ro}: target server ${code(r.targetServer)} does not exist in ${code(be.name)}.`);
+                });
+            });
+
+            return { errors, warnings };
+        }
+
+        // =====================================================================
+        // Generator
+        // =====================================================================
+        function serverLine(be, sv) {
+            let line = `    server ${trim(sv.name)} ${trim(sv.ip)}:${trim(sv.port)}`;
+            if (trim(sv.weight)) line += ` weight ${trim(sv.weight)}`;
+            if (sv.check) line += ' check';
+            const t = sv.tls || 'none';
+            if (t === 'check-ssl') { if (sv.check) line += TLS_MODES['check-ssl'].directive; }
+            else if (t === 'ssl') line += TLS_MODES.ssl.directive;
+            else if (t === 'ssl-verify') line += ` ssl verify required ca-file ${trim(be.caFile)}`;
+            if (sv.backup) line += ' backup';
+            if (be.shutdownSessions) line += ' on-marked-down shutdown-sessions';
+            return line;
+        }
+
+        function generate(s = state, result = { errors: [], warnings: [] }) {
+            const prod = s.env === 'prod';
+            const g = s.global, d = s.defaults, st = s.stats;
+            const out = [];
+            const L = (x = '') => out.push(x);
+            const anyHttp = s.frontends.some(fe => fe.mode === 'http') || s.backends.some(be => be.mode === 'http') || st.enabled;
+            const anyTlsBind = s.frontends.some(fe => trim(fe.sslCrt));
+            const anyTlsServer = s.backends.some(be => be.servers.some(sv => sv.tls && sv.tls !== 'none'));
+
+            L('# =====================================================================');
+            L(`# HAProxy configuration — ${prod ? 'PRODUCTION' : 'TEST (simplified)'} profile`);
+            L(`# Generated by HAProxy Visual Configurator 2.1, ${new Date().toISOString().slice(0, 10)}`);
+            L('# Check before reload:  haproxy -c -f /etc/haproxy/haproxy.cfg');
+            L('# =====================================================================');
+            if (result.errors.length) {
+                L('#');
+                L(`# !!! ${result.errors.length} VALIDATION ERROR(S). DO NOT DEPLOY THIS FILE:`);
+                result.errors.forEach(e => L(`# !!!  - ${stripHtml(e)}`));
+            }
+            L('');
+
+            // global
+            L('global');
+            if (trim(g.log)) L(`    log ${trim(g.log)}`);
+            if (trim(g.chroot)) L(`    chroot ${trim(g.chroot)}`);
+            if (trim(g.statsSocket)) {
+                L(`    stats socket ${trim(g.statsSocket)}`);
+                L('    stats timeout 30s');
+            }
+            if (trim(g.user)) L(`    user ${trim(g.user)}`);
+            if (trim(g.group)) L(`    group ${trim(g.group)}`);
+            if (trim(g.maxconn)) L(`    maxconn ${trim(g.maxconn)}`);
+            if (anyTlsBind || anyTlsServer) {
+                L('');
+                L(`    # TLS (${prod ? 'production: pinned Mozilla "intermediate"' : 'test: OpenSSL defaults, minimum version only'})`);
+                if (prod && trim(g.sslCiphers)) L(`    ssl-default-bind-ciphers ${trim(g.sslCiphers)}`);
+                if (prod && trim(g.sslCiphersuites)) L(`    ssl-default-bind-ciphersuites ${trim(g.sslCiphersuites)}`);
+                L(`    ssl-default-bind-options ssl-min-ver ${g.sslMinVer || 'TLSv1.2'}${prod ? ' no-tls-tickets' : ''}`);
+                L(`    ssl-default-server-options ssl-min-ver TLSv1.2${prod ? ' no-tls-tickets' : ''}`);
+            }
+            L('');
+
+            // defaults
+            L('defaults');
+            L('    log     global');
+            L(`    mode    ${d.mode}`);
+            if (d.dontlognull) L('    option  dontlognull');
+            if (d.redispatch) L('    option  redispatch');
+            if (!prod) L('    option  log-health-checks');
+            if (trim(d.retries)) L(`    retries ${trim(d.retries)}`);
+            L(`    timeout connect ${trim(d.timeoutConnect)}`);
+            L(`    timeout client  ${trim(d.timeoutClient)}`);
+            L(`    timeout server  ${trim(d.timeoutServer)}`);
+            if (trim(d.timeoutTunnel)) L(`    timeout tunnel  ${trim(d.timeoutTunnel)}`);
+            if (anyHttp) {
+                L('    timeout http-request    10s');
+                L('    timeout http-keep-alive 5s');
+            }
+            L('    timeout check   5s');
+            L(prod ? '    default-server inter 5s fall 3 rise 2' : '    default-server inter 2s fall 2 rise 1');
+            L('');
+
+            // stats
+            if (st.enabled) {
+                L('listen stats');
+                L(`    bind ${fmtBind(st.bindIp, st.port)}`);
+                L('    mode http');
+                L('    stats enable');
+                L(`    stats uri ${trim(st.uri)}`);
+                if (trim(st.refresh)) L(`    stats refresh ${trim(st.refresh)}`);
+                if (trim(st.auth)) L(`    stats auth ${trim(st.auth)}`);
+                if (prod) {
+                    L('    stats hide-version');
+                    if (trim(st.adminCidr)) L(`    stats admin if { src ${trim(st.adminCidr)} }`);
+                } else {
+                    L('    stats admin if TRUE');
+                }
+                L('');
+            }
+
+            // frontends
+            s.frontends.forEach(fe => {
+                const crt = trim(fe.sslCrt);
+                const http = fe.mode === 'http';
+                L(`frontend ${trim(fe.name)}`);
+                L(`    mode ${fe.mode}`);
+                let bind = `    bind ${fmtBind(fe.bindIp, fe.bindPort)}`;
+                if (crt) bind += ` ssl crt ${crt}` + (http ? ' alpn h2,http/1.1' : '');
+                L(bind);
+                if (http && fe.redirectHttp && crt) L(`    bind ${fmtBind(fe.bindIp, '80')}`);
+                L(`    option ${http ? 'httplog' : 'tcplog'}`);
+                if (http) {
+                    if (d.forwardfor) L('    option forwardfor');
+                    if (fe.redirectHttp && crt) L('    http-request redirect scheme https code 301 unless { ssl_fc }');
+                    if (crt) L('    http-request set-header X-Forwarded-Proto https if { ssl_fc }');
+                    if (crt && prod) L('    http-response set-header Strict-Transport-Security "max-age=31536000"');
+                }
+                if (trim(fe.defaultBackend)) L(`    default_backend ${trim(fe.defaultBackend)}`);
+                L('');
+            });
+
+            // backends
+            s.backends.forEach(be => {
+                L(`backend ${trim(be.name)}`);
+                L(`    mode ${be.mode}`);
+                L(`    balance ${be.balance}`);
+                if (be.healthCheck === 'http') {
+                    L('    option httpchk');
+                    L(`    http-check send meth GET uri ${trim(be.checkParam) || '/'}`);
+                } else if (be.healthCheck === 'mysql') {
+                    L(`    option mysql-check user ${trim(be.checkParam)} post-41`);
+                } else if (be.healthCheck === 'pgsql') {
+                    L(`    option pgsql-check user ${trim(be.checkParam)}`);
+                }
+                if (trim(be.stickTable)) {
+                    L(`    stick-table ${trim(be.stickTable)}`);
+                    L('    stick on src');
+                }
+                const rules = (be.ipSteeringRules || []).filter(r => trim(r.sourceIp) && r.targetServer);
+                if (rules.length) {
+                    L('    # Source IP steering: pinned clients bypass balancing (skipped if the server is down)');
+                    rules.forEach((r, i) => {
+                        L(`    acl steer_${i + 1} src ${trim(r.sourceIp).split(/\s+/).join(' ')}`);
+                        L(`    use-server ${r.targetServer} if steer_${i + 1}`);
+                    });
+                }
+                be.servers.forEach(sv => {
+                    if (trim(sv.name) && trim(sv.ip) && trim(sv.port)) L(serverLine(be, sv));
+                });
+                L('');
+            });
+
+            return out.join('\n');
+        }
+
+        // =====================================================================
+        // Main update loop
+        // =====================================================================
+        function updateConfig() {
+            document.getElementById('statsOptions').classList.toggle('opacity-50', !state.stats.enabled);
+            document.getElementById('statsOptions').classList.toggle('pointer-events-none', !state.stats.enabled);
+
+            lastResult = validate(state);
+            document.getElementById('configPreview').textContent = generate(state, lastResult);
+            renderValidation(lastResult);
+        }
+
+        function renderValidation({ errors, warnings }) {
+            const eb = document.getElementById('errorBox'), wb = document.getElementById('warningBox');
+            eb.classList.toggle('hidden', errors.length === 0);
+            wb.classList.toggle('hidden', warnings.length === 0);
+            document.getElementById('errorList').innerHTML = errors.map(e => `<li>${e}</li>`).join('');
+            document.getElementById('warningList').innerHTML = warnings.map(w => `<li>${w}</li>`).join('');
+            const pill = document.getElementById('statusPill');
+            if (errors.length) {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-rose-950 border-rose-700 text-rose-300';
+                pill.textContent = `${errors.length} error${errors.length > 1 ? 's' : ''}`;
+            } else if (warnings.length) {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-amber-950 border-amber-700 text-amber-300';
+                pill.textContent = `valid · ${warnings.length} warning${warnings.length > 1 ? 's' : ''}`;
+            } else {
+                pill.className = 'text-[11px] px-2 py-0.5 rounded-full border bg-emerald-950 border-emerald-700 text-emerald-300';
+                pill.textContent = 'valid';
+            }
+        }
+
+        // =====================================================================
+        // Presets
+        // =====================================================================
+        const PRESETS = {
+            'ms-rds': () => ({
+                defaults: { mode: 'tcp', timeoutConnect: '5s', timeoutClient: '1m', timeoutServer: '1m', timeoutTunnel: '1h' },
+                stats: { enabled: true },
+                frontends: [{ id: uid('fe'), name: 'fe_rds_gateway', bindIp: '*', bindPort: '443', mode: 'tcp', defaultBackend: 'be_rds_nodes', sslCrt: '', redirectHttp: false }],
+                backends: [{
+                    id: uid('be'), name: 'be_rds_nodes', mode: 'tcp', balance: 'source',
+                    stickTable: 'type ip size 200k expire 30m', healthCheck: 'tcp', checkParam: '', caFile: '', shutdownSessions: false,
+                    ipSteeringRules: [
+                        { sourceIp: '198.51.100.45', targetServer: 'rds01' },
+                        { sourceIp: '203.0.113.0/24', targetServer: 'rds02' }
+                    ],
+                    servers: [
+                        { name: 'rds01', ip: '10.0.10.11', port: '443', weight: '', check: true, backup: false, tls: 'check-ssl' },
+                        { name: 'rds02', ip: '10.0.10.12', port: '443', weight: '', check: true, backup: false, tls: 'check-ssl' }
+                    ]
+                }]
+            }),
+            'web-ssl': () => ({
+                defaults: { mode: 'http', timeoutConnect: '5s', timeoutClient: '30s', timeoutServer: '30s', timeoutTunnel: '1h' },
+                stats: { enabled: true },
+                frontends: [{ id: uid('fe'), name: 'fe_https', bindIp: '*', bindPort: '443', mode: 'http', defaultBackend: 'be_web', sslCrt: '/etc/haproxy/certs/site.pem', redirectHttp: true }],
+                backends: [{
+                    id: uid('be'), name: 'be_web', mode: 'http', balance: 'roundrobin', stickTable: '',
+                    healthCheck: 'http', checkParam: '/', caFile: '', shutdownSessions: false, ipSteeringRules: [],
+                    servers: [
+                        { name: 'web01', ip: '10.0.1.11', port: '8080', weight: '', check: true, backup: false, tls: 'none' },
+                        { name: 'web02', ip: '10.0.1.12', port: '8080', weight: '', check: true, backup: false, tls: 'none' }
+                    ]
+                }]
+            }),
+            'tcp-db': () => ({
+                defaults: { mode: 'tcp', timeoutConnect: '5s', timeoutClient: '1m', timeoutServer: '1m', timeoutTunnel: '30m' },
+                stats: { enabled: true },
+                frontends: [
+                    { id: uid('fe'), name: 'fe_mysql', bindIp: '*', bindPort: '3306', mode: 'tcp', defaultBackend: 'be_mysql', sslCrt: '', redirectHttp: false },
+                    { id: uid('fe'), name: 'fe_pgsql', bindIp: '*', bindPort: '5432', mode: 'tcp', defaultBackend: 'be_pgsql', sslCrt: '', redirectHttp: false }
+                ],
+                backends: [
+                    {
+                        id: uid('be'), name: 'be_mysql', mode: 'tcp', balance: 'first', stickTable: '',
+                        healthCheck: 'mysql', checkParam: 'haproxy_check', caFile: '', shutdownSessions: true, ipSteeringRules: [],
+                        servers: [
+                            { name: 'mysql01', ip: '10.0.20.11', port: '3306', weight: '', check: true, backup: false, tls: 'none' },
+                            { name: 'mysql02', ip: '10.0.20.12', port: '3306', weight: '', check: true, backup: true, tls: 'none' }
+                        ]
+                    },
+                    {
+                        id: uid('be'), name: 'be_pgsql', mode: 'tcp', balance: 'first', stickTable: '',
+                        healthCheck: 'pgsql', checkParam: 'haproxy_check', caFile: '', shutdownSessions: true, ipSteeringRules: [],
+                        servers: [
+                            { name: 'pg01', ip: '10.0.21.11', port: '5432', weight: '', check: true, backup: false, tls: 'none' },
+                            { name: 'pg02', ip: '10.0.21.12', port: '5432', weight: '', check: true, backup: true, tls: 'none' }
+                        ]
+                    }
+                ]
+            }),
+            'simple-http': () => ({
+                defaults: { mode: 'http', timeoutConnect: '5s', timeoutClient: '30s', timeoutServer: '30s', timeoutTunnel: '1h' },
+                stats: { enabled: false },
+                frontends: [{ id: uid('fe'), name: 'fe_http', bindIp: '*', bindPort: '80', mode: 'http', defaultBackend: 'be_http', sslCrt: '', redirectHttp: false }],
+                backends: [{
+                    id: uid('be'), name: 'be_http', mode: 'http', balance: 'roundrobin', stickTable: '',
+                    healthCheck: 'http', checkParam: '/', caFile: '', shutdownSessions: false, ipSteeringRules: [],
+                    servers: [
+                        { name: 'srv1', ip: '127.0.0.1', port: '8001', weight: '', check: true, backup: false, tls: 'none' },
+                        { name: 'srv2', ip: '127.0.0.1', port: '8002', weight: '', check: true, backup: false, tls: 'none' }
+                    ]
+                }]
+            })
+        };
+
+        function loadPreset(key) {
+            const build = PRESETS[key];
+            if (!build) return;
+            const p = build();
+            Object.assign(state.defaults, p.defaults);
+            Object.assign(state.stats, p.stats);
+            state.frontends = p.frontends;
+            state.backends = p.backends;
+            document.getElementById('presetSelector').value = '';
+            renderAll();
+        }
+
+        // =====================================================================
+        // Import / export / clipboard
+        // =====================================================================
+        function normalizeState(parsed) {
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.frontends) || !Array.isArray(parsed.backends))
+                throw new Error('Not a configurator JSON export (frontends/backends missing).');
+            const base = defaultState();
+            const ns = {
+                version: 2,
+                env: parsed.env === 'test' ? 'test' : 'prod',
+                global: Object.assign(base.global, parsed.global || {}),
+                defaults: Object.assign(base.defaults, parsed.defaults || {}),
+                stats: Object.assign(base.stats, parsed.stats || {}),
+                frontends: [],
+                backends: []
+            };
+            ns.backends = parsed.backends.map(b => ({
+                id: b.id || uid('be'),
+                name: b.name || '',
+                mode: b.mode === 'http' ? 'http' : 'tcp',
+                balance: ['source', 'roundrobin', 'leastconn', 'first'].includes(b.balance) ? b.balance : 'roundrobin',
+                stickTable: b.stickTable || '',
+                healthCheck: ['tcp', 'http', 'mysql', 'pgsql'].includes(b.healthCheck) ? b.healthCheck : 'tcp',
+                checkParam: b.checkParam || '',
+                caFile: b.caFile || '',
+                shutdownSessions: !!b.shutdownSessions,
+                ipSteeringRules: Array.isArray(b.ipSteeringRules) ? b.ipSteeringRules.map(r => ({ sourceIp: r.sourceIp || '', targetServer: r.targetServer || '' })) : [],
+                servers: (b.servers || []).map(sv => ({
+                    name: sv.name || '', ip: sv.ip || '', port: String(sv.port ?? ''),
+                    // v1 exports had weight "100" on every server; drop that default
+                    weight: (sv.weight && String(sv.weight) !== '100') ? String(sv.weight) : '',
+                    check: sv.check !== false, backup: !!sv.backup,
+                    tls: TLS_MODES[sv.tls] ? sv.tls : (sv.ssl ? 'ssl' : 'none') // v1: ssl:true
+                }))
+            }));
+            ns.frontends = parsed.frontends.map(f => {
+                // v1 kept use-server rules on the frontend (invalid). Move them to the backend they target.
+                if (Array.isArray(f.ipSteeringRules) && f.ipSteeringRules.length) {
+                    const be = ns.backends.find(b => b.name === f.defaultBackend);
+                    if (be) f.ipSteeringRules.forEach(r => be.ipSteeringRules.push({ sourceIp: r.sourceIp || '', targetServer: r.targetServer || '' }));
+                }
+                return {
+                    id: f.id || uid('fe'), name: f.name || '', bindIp: f.bindIp ?? '*', bindPort: String(f.bindPort ?? ''),
+                    mode: f.mode === 'http' ? 'http' : 'tcp', defaultBackend: f.defaultBackend || '',
+                    sslCrt: f.sslCrt || '', redirectHttp: !!f.redirectHttp
+                };
+            });
+            return ns;
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    state = normalizeState(JSON.parse(e.target.result));
+                    renderAll();
+                } catch (err) {
+                    alert('Import failed: ' + err.message);
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function downloadBlob(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function exportJSON() {
+            downloadBlob(JSON.stringify(state, null, 2), `haproxy_config_${state.env}.json`, 'application/json');
+        }
+
+        function downloadConfigFile() {
+            downloadBlob(document.getElementById('configPreview').textContent + '\n', 'haproxy.cfg', 'text/plain');
+        }
+
+        async function copyToClipboard() {
+            const text = document.getElementById('configPreview').textContent;
+            try {
+                await navigator.clipboard.writeText(text);
+            } catch {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
+            }
+            const icon = document.getElementById('copyIcon'), done = document.getElementById('copyDoneIcon'), label = document.getElementById('copyText');
+            icon.classList.add('hidden'); done.classList.remove('hidden');
+            label.textContent = 'Copied!';
+            setTimeout(() => { icon.classList.remove('hidden'); done.classList.add('hidden'); label.textContent = 'Copy'; }, 2000);
+        }
+
+        function generateStatsPassword() {
+            const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+            const limit = 256 - (256 % alphabet.length); // rejection sampling: no modulo bias
+            let pw = '';
+            while (pw.length < 24) {
+                const bytes = crypto.getRandomValues(new Uint8Array(32));
+                for (const b of bytes) if (b < limit && pw.length < 24) pw += alphabet[b % alphabet.length];
+            }
+            const user = (trim(state.stats.auth).split(':')[0]) || 'admin';
+            state.stats.auth = `${user}:${pw}`;
+            syncFormFromState();
+            updateConfig();
+        }
+
+        function resetConfig() {
+            const env = state.env;
+            state = defaultState();
+            state.env = env;
+            renderAll();
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            bindForm();
+            loadPreset('ms-rds');
+        });
+    </script>
+</body>
+</html>
