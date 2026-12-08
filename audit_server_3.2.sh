@@ -17,7 +17,7 @@
 #   - Output: /var/log/server-audit/   (change with -o DIR)
 # ==============================================================================
 
-SCRIPT_VERSION="3.1"
+SCRIPT_VERSION="3.2"
 OUT_DIR="/var/log/server-audit"
 DO_DIFF=1
 DO_VERIFY=1
@@ -72,6 +72,9 @@ BL_TMP="$WORK/baseline"
 : > "$BL_TMP"
 
 exec > >(tee -a "$REPORT") 2>&1
+# Wait for tee at exit, so the report is complete before the prompt returns
+TEE_PID=$!
+trap 'rm -rf "$WORK"; exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
 
 # ------------------------------------------------------------------------------
 #  HELPERS
@@ -193,7 +196,14 @@ for g in sudo wheel admin; do
 done
 
 sub "Active sudoers rules (/etc/sudoers, /etc/sudoers.d/)"
-sudo_rules=$(grep -HvE '^[[:space:]]*(#|$|Defaults|@include)' /etc/sudoers /etc/sudoers.d/* 2>/dev/null)
+# sudo skips files in sudoers.d whose name contains '.' or ends in '~' (e.g. .dpkg-old)
+sudo_files=(/etc/sudoers)
+for f in /etc/sudoers.d/*; do
+    b=${f##*/}
+    [[ $b == *.* || $b == *~ ]] && continue
+    sudo_files+=("$f")
+done
+sudo_rules=$(grep -HvE '^[[:space:]]*(#|$|Defaults|@include)' "${sudo_files[@]}" 2>/dev/null)
 if [[ -n $sudo_rules ]]; then
     echo "$sudo_rules" | indent
     echo "$sudo_rules" | bl sudoers
@@ -254,7 +264,7 @@ while IFS=: read -r user _ _ _ _ home _; do
             echo "$user $fp $rest" | bl ssh_key
             key_count=$((key_count + 1))
         done < <(ssh-keygen -lf "$f" 2>/dev/null)
-        opts=$(grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^(ssh-|ecdsa-|sk-)' \
+        opts=$(grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(ssh-|ecdsa-|sk-)' \
                | sed -E 's/[[:space:]]+(ssh-|ecdsa-|sk-).*//')
         [[ -n $opts ]] && echo "$opts" | sed 's/^/        options: /'
     done
@@ -304,7 +314,23 @@ if (( ! FW_ACTIVE )) && have iptables; then
         iptables -S INPUT 2>/dev/null | bl iptables_input
     fi
 fi
-(( FW_ACTIVE )) || finding "No active host firewall found (ufw, firewalld or iptables INPUT rules)."
+if (( ! FW_ACTIVE )) && have nft; then
+    # Native nftables (Debian 12, RHEL 9, Ubuntu 24.04 without ufw): rules or a drop
+    # policy in any chain that hooks into input
+    nft_rules=$(nft list ruleset 2>/dev/null)
+    nft_in=$(awk '/^[[:space:]]*chain /            { inchain = 1; hook = 0; next }
+                  inchain && /hook input/          { hook = 1; if (/policy drop/) n++; next }
+                  inchain && /^[[:space:]]*}/      { inchain = 0; hook = 0; next }
+                  hook && NF                       { n++ }
+                  END                              { print n + 0 }' <<<"$nft_rules")
+    if (( nft_in > 0 )); then
+        FW_ACTIVE=1
+        echo "    nftables ruleset with input filtering ($nft_in rule(s)/drop policies):"
+        sed 's/^/      /' <<<"$nft_rules"
+        sed -e 's/^[[:space:]]*//' -e '/^#/d' -e 's/ # handle [0-9]*$//' <<<"$nft_rules" | bl nftables
+    fi
+fi
+(( FW_ACTIVE )) || finding "No active host firewall found (ufw, firewalld, iptables or nftables input rules)."
 
 sub "Fail2Ban"
 F2B_SSH=0
@@ -424,10 +450,12 @@ case $FAMILY in
         ;;
     rhel)
         PM=dnf; have dnf || PM=yum
-        upd=$(timeout 180 "$PM" -q check-update 2>/dev/null | awk 'NF == 3 && $1 ~ /\./')
+        # -C: cached metadata only, so the audit never contacts the network (like apt above)
+        upd=$(timeout 180 "$PM" -q -C check-update 2>/dev/null | awk 'NF == 3 && $1 ~ /\./')
         n_up=$(grep -c . <<<"$upd")
-        n_sec=$(timeout 180 "$PM" -q updateinfo list security 2>/dev/null | grep -c .)
-        echo "    Pending: $n_up (security advisories: $n_sec)"
+        n_sec=$(timeout 180 "$PM" -q -C updateinfo list security 2>/dev/null | grep -c .)
+        echo "    Pending: $n_up (security advisories: $n_sec) - based on cached metadata"
+        echo "    (This script does not refresh it - run '$PM makecache' first for current numbers.)"
         [[ -n $upd ]] && head -n 25 <<<"$upd" | sed 's/^/      /'
         (( n_sec > 0 )) && finding "$n_sec pending security advisory/advisories."
         rpm -qa --qf '%{NAME}\n' 2>/dev/null | sort -u | bl package
@@ -451,7 +479,9 @@ if (( DO_VERIFY )) && [[ $FAMILY != "unknown" ]]; then
     else
         verify=$(timeout 1800 rpm -Va 2>/dev/null)
     fi
-    changed=$(awk 'substr($1, 3, 1) == "5" { if (NF >= 3) { a = $2; p = $3 } else { a = ""; p = $2 }
+    # Path = rest of the line after the flags and the optional attribute letter (paths may contain spaces)
+    changed=$(awk 'substr($1, 3, 1) == "5" { p = $0; sub(/^[^[:space:]]+[[:space:]]+/, "", p); a = ""
+                   if (p ~ /^[a-z][[:space:]]+\//) { a = substr(p, 1, 1); sub(/^[a-z][[:space:]]+/, "", p) }
                    print (a == "c" ? "config " : "file   ") p }' <<<"$verify" | sort)
     cfg=$(grep '^config' <<<"$changed" | cut -c8-)
     bin=$(grep '^file' <<<"$changed" | cut -c8-)
@@ -474,7 +504,7 @@ sub "Manually installed software"
 echo "    /opt:"
 opt_list=$(ls -1A /opt 2>/dev/null)
 echo "${opt_list:-none}" | sed 's/^/      /'
-echo "$opt_list" | sed 's|^|/opt/|' | bl opt
+[[ -n $opt_list ]] && echo "$opt_list" | sed 's|^|/opt/|' | bl opt
 echo "    /usr/local/bin, /usr/local/sbin:"
 local_bins=$(find /usr/local/bin /usr/local/sbin -maxdepth 1 \( -type f -o -type l \) 2>/dev/null | sort)
 echo "${local_bins:-none}" | sed 's/^/      /'
@@ -488,7 +518,7 @@ sub "SUID/SGID files"
 info "Searching local file systems..."
 suid=$(timeout 900 find / "${FIND_PRUNE[@]}" -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null | sort)
 echo "    Found: $(grep -c . <<<"$suid")"
-[[ -n $suid ]] && xargs -d '\n' ls -l <<<"$suid" 2>/dev/null | awk '{print "      " $1 " " $3 ":" $4 " " $NF}'
+[[ -n $suid ]] && xargs -d '\n' stat -c '      %A %U:%G %n' <<<"$suid" 2>/dev/null
 echo "$suid" | bl suid_sgid
 unowned_suid=$(unowned_paths <<<"$suid")
 if [[ -n $unowned_suid ]]; then
@@ -580,7 +610,10 @@ for p in /proc/[0-9]*; do
     printf '      jvm: %s\n' "$exe"
     echo "$juser ${unit:--} ${app:-?}" | bl java_process
     [[ $juser == root ]] && finding "Java application runs as root: ${unit:-pid $pid} (${app:-?})"
-    [[ $exe == *" (deleted)" ]] && finding "Java process runs a JVM that has been replaced on disk - restart it to get the security fixes: ${unit:-pid $pid}"
+    # The JVM binary itself, or its class library (lib/modules), replaced by an update
+    if [[ $exe == *" (deleted)" ]] || grep -q '/lib/modules (deleted)$' "$p/maps" 2>/dev/null; then
+        finding "Java process runs a JVM that has been replaced on disk - restart it to get the security fixes: ${unit:-pid $pid}"
+    fi
 done
 (( n_jproc )) || echo "    none"
 
@@ -701,6 +734,9 @@ PY
             echo "    No log4j-core / log4j 1.x jars found by name."
         fi
     fi
+elif [[ -n $PREV_BASELINE && -f $PREV_BASELINE ]]; then
+    # Skipped (-j): keep the previous results so they do not show up as "removed"
+    grep -E $'^log4j\t' "$PREV_BASELINE" >> "$BL_TMP"
 fi
 
 # ==============================================================================

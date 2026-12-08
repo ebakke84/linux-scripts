@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# upgrade_check 2.1 – fanger opp hva en apt-/release-oppgradering har påvirket
+# upgrade_check 2.2 – fanger opp hva en apt-/release-oppgradering har påvirket
 #
-# Bruk:  sudo ./upgrade_check_2.1.sh pre  [URL ...]   # før apt upgrade
-#        sudo ./upgrade_check_2.1.sh post [URL ...]   # etter upgrade – og igjen etter reboot
+# Bruk:  sudo ./upgrade_check_2.2.sh pre  [URL ...]   # før apt upgrade
+#        sudo ./upgrade_check_2.2.sh post [URL ...]   # etter upgrade – og igjen etter reboot
 #
 # URL-er (valgfritt) helsesjekkes med curl. Faste URL-er kan legges én per linje i
 # $STATE_DIR/urls (linjer som starter med # ignoreres).
@@ -11,7 +11,7 @@
 set -uo pipefail
 export LC_ALL=C   # stabil sortering for comm/join og forutsigbar (engelsk) verktøy-output
 
-SCRIPT_VERSION=2.1
+SCRIPT_VERSION=2.2
 STATE_DIR=${UPGRADE_STATE_DIR:-/var/lib/upgrade-check}
 
 MODE=${1:-}
@@ -29,10 +29,25 @@ fi
 rm -rf "$S"; mkdir -p "$S"
 [ "$MODE" = pre ] && touch "$S/.stamp"
 
+# Journalsjekker i post: fra boot, eller fra pre hvis pre ble kjørt etter siste boot
+# (post før reboot skal ikke vise gamle feil fra lenge før oppgraderingen)
+JSINCE=() JSINCE_TXT="boot"
+if [ "$MODE" = post ] && [ -f "$PRE/.stamp" ]; then
+  boot_s=$(date -d "$(uptime -s 2>/dev/null)" +%s 2>/dev/null)
+  pre_s=$(date -r "$PRE/.stamp" +%s 2>/dev/null)
+  if [ -n "$boot_s" ] && [ -n "$pre_s" ] && [ "$pre_s" -gt "$boot_s" ]; then
+    JSINCE=(--since "@$pre_s") JSINCE_TXT="pre ($(date -d "@$pre_s" '+%F %R'))"
+  fi
+fi
+
 # ---------- Utdata og logging ----------
 if [ -t 1 ]; then R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' B=$'\e[1m' N=$'\e[0m'; else R='' Y='' G='' B='' N=''; fi
 LOG=$STATE_DIR/$MODE-$(date +%Y%m%d-%H%M%S).log
-exec > >(tee >(sed 's/\x1b\[[0-9;]*m//g' >>"$LOG")) 2>&1
+# Én loggprosess (skjerm + logg uten fargekoder) som det ventes på ved exit, så
+# slutten av utdataene alltid kommer med før skriptet avslutter
+exec > >(awk -v logf="$LOG" '{ print; fflush(); l = $0; gsub(/\033\[[0-9;]*m/, "", l); print l >> logf; fflush(logf) }') 2>&1
+LOG_PID=$!
+trap 'exec >&- 2>&-; wait "$LOG_PID" 2>/dev/null' EXIT
 
 WARN=0 FAIL=0
 hdr()    { printf '\n%s== %s ==%s\n' "$B" "$*" "$N"; }
@@ -91,7 +106,7 @@ held=$(apt-mark showhold)
 if [ -n "$held" ]; then info "Holdte pakker:"; indent <<<"$held"; fi
 
 dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${Version}\n' \
-  | awk -F'\t' '$1 ~ /^ii/ {print $2" "$3}' | snap packages
+  | awk -F'\t' '$1 ~ /^[ih]i/ {print $2" "$3}' | snap packages
 
 if ! is_post; then
   if find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mmin -1440 2>/dev/null | grep -q .; then
@@ -119,7 +134,7 @@ fi
 # ---------- Disk ----------
 hdr "Diskplass og inoder"
 while read -r mnt pct ipct avail; do
-  p=${pct%\%}; i=${ipct%\%}; [ "$i" = - ] && i=0; a=${avail%M}
+  p=${pct%\%}; i=${ipct%\%}; [ "$p" = - ] && p=0; [ "$i" = - ] && i=0; a=${avail%M}
   msg="$mnt: $pct brukt, inoder $ipct, ${a} MB ledig"
   if   (( p >= 90 || i >= 90 )); then fail "$msg"
   elif (( p >= 80 || i >= 80 )); then warn "$msg"
@@ -163,7 +178,8 @@ compare services-enabled "Aktiverte (enabled) tjenester" warn
 # ---------- Porter ----------
 hdr "Lyttende TCP-porter"
 if have ss; then
-  ss -Htlnp | awk '{p=$6; sub(/^users:\(\("/,"",p); sub(/".*/,"",p); print $4" "p}' | snap ports
+  # Prosessnavnet hentes fra users:(("navn",...)) – også når navnet inneholder mellomrom
+  ss -Htlnp | awk '{p="-"; if (match($0, /users:\(\("[^"]+"/)) p=substr($0, RSTART+9, RLENGTH-10); print $4" "p}' | snap ports
   info "$(wc -l < "$S/ports") lyttende adresser/porter"
   compare ports "Lyttende porter" fail
 else
@@ -245,7 +261,12 @@ if have java || [ -d /usr/lib/jvm ] || [ -f "$PRE/java-procs" ] || java_running;
   # Faste JVM-stier i systemd-units og miljøfiler som ikke finnes lenger
   mapfile -t jdirs < <(for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /etc/default /etc/profile.d /etc/environment; do
                          [ -e "$d" ] && readlink -f "$d"; done | sort -u)
-  refs=$(grep -rHoE '/usr/lib/jvm/[A-Za-z0-9._+-]+' "${jdirs[@]}" 2>/dev/null | sort -u)
+  # Utkommenterte linjer (# eller ;) teller ikke – f.eks. '#JAVA_HOME=...' i /etc/default/tomcat9
+  refs=$( (( ${#jdirs[@]} )) && grep -rIHE '/usr/lib/jvm/[A-Za-z0-9._+-]+' "${jdirs[@]}" 2>/dev/null \
+    | grep -vE '^[^:]+:[[:space:]]*[#;]' \
+    | while IFS=: read -r file line; do
+        for m in $(grep -oE '/usr/lib/jvm/[A-Za-z0-9._+-]+' <<<"$line"); do echo "$file:$m"; done
+      done | sort -u)
   broken=$(while IFS=: read -r file path; do [ -n "$path" ] && [ ! -e "$path" ] && echo "$file → $path"; done <<<"$refs")
   if [ -n "$broken" ]; then fail "Oppstartsfiler peker på en JVM som ikke finnes (tjenesten starter ikke):"; indent <<<"$broken"
   elif [ -n "$refs" ]; then ok "$(grep -c . <<<"$refs") faste JVM-stier i oppstartsfiler finnes"; fi
@@ -321,10 +342,10 @@ if have java || [ -d /usr/lib/jvm ] || [ -f "$PRE/java-procs" ] || java_running;
   if is_post; then
     units=$(cat "$PRE/java-procs" "$S/java-procs" 2>/dev/null | awk '$1 ~ /\.service$/ {print $1}' | sort -u)
     for u in $units; do
-      jerr=$(journalctl -u "$u" -b -q --no-pager 2>/dev/null \
+      jerr=$(journalctl -u "$u" -b "${JSINCE[@]}" -q --no-pager 2>/dev/null \
         | grep -E 'UnsupportedClassVersionError|NoClassDefFoundError|ClassNotFoundException|SEVERE|SSLHandshakeException|certificate_unknown|PKIX path')
       if [ -n "$jerr" ]; then
-        warn "$u: $(grep -c . <<<"$jerr") Java-feil siden boot (klassefeil, TLS eller SEVERE) – de siste:"; tail -n 3 <<<"$jerr" | cut -c1-200 | indent
+        warn "$u: $(grep -c . <<<"$jerr") Java-feil siden $JSINCE_TXT (klassefeil, TLS eller SEVERE) – de siste:"; tail -n 3 <<<"$jerr" | cut -c1-200 | indent
       fi
     done
   fi
@@ -359,7 +380,9 @@ fi
 
 # ---------- HTTP-helsesjekk ----------
 URLS=("$@")
-[ -f "$STATE_DIR/urls" ] && mapfile -t -O "${#URLS[@]}" URLS < <(grep -Ev '^[[:space:]]*(#|$)' "$STATE_DIR/urls")
+# Linjeskift fra Windows (\r) og mellomrom rundt URL-en fjernes
+[ -f "$STATE_DIR/urls" ] && mapfile -t -O "${#URLS[@]}" URLS < <(tr -d '\r' < "$STATE_DIR/urls" \
+  | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -Ev '^(#|$)')
 if (( ${#URLS[@]} )); then
   hdr "HTTP-helsesjekk"
   if have curl; then
@@ -368,7 +391,11 @@ if (( ${#URLS[@]} )); then
       echo "$u $code" >> "$S/http"
       prev=''; is_post && prev=$(awk -v u="$u" '$1==u{print $2}' "$PRE/http" 2>/dev/null)
       msg="$u → $code${prev:+ (før: $prev)}"
-      case $code in 2??|3??) ok "$msg" ;; 4??) warn "$msg" ;; *) fail "$msg" ;; esac
+      case $code in
+        2??|3??) ok "$msg" ;;
+        4??) case $prev in 2??|3??) fail "$msg – svarte OK før oppgraderingen" ;; *) warn "$msg" ;; esac ;;
+        *) fail "$msg" ;;
+      esac
     done
   else
     warn "curl mangler – kan ikke helsesjekke URL-er"
@@ -390,13 +417,13 @@ if is_post; then
     else ok "Ingen prosesser med slettede biblioteker"; fi
   fi
 
-  hdr "Journal siden boot"
-  errs=$(journalctl -b -p err -q --no-pager 2>/dev/null)
+  hdr "Journal siden $JSINCE_TXT"
+  errs=$(journalctl -b "${JSINCE[@]}" -p err -q --no-pager 2>/dev/null)
   nerr=$(grep -c . <<<"$errs")
-  if (( nerr > 0 )); then info "$nerr meldinger med prioritet err+ siden boot – de siste:"; tail -n 8 <<<"$errs" | indent
-  else ok "Ingen feilmeldinger i journalen siden boot"; fi
-  aa=$(journalctl -k -b -q --no-pager 2>/dev/null | grep -c 'apparmor="DENIED"')
-  if (( aa > 0 )); then warn "$aa AppArmor-avvisninger siden boot (journalctl -k -b | grep DENIED)"; fi
+  if (( nerr > 0 )); then info "$nerr meldinger med prioritet err+ siden $JSINCE_TXT – de siste:"; tail -n 8 <<<"$errs" | indent
+  else ok "Ingen feilmeldinger i journalen siden $JSINCE_TXT"; fi
+  aa=$(journalctl -k -b "${JSINCE[@]}" -q --no-pager 2>/dev/null | grep -c 'apparmor="DENIED"')
+  if (( aa > 0 )); then warn "$aa AppArmor-avvisninger siden $JSINCE_TXT (journalctl -k -b | grep DENIED)"; fi
 
   hdr "Komponenter fra pre"
   # Komponenter som fantes i pre, men ikke lenger (f.eks. php-fpm8.1 etter release-oppgradering)

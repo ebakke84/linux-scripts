@@ -1,4 +1,4 @@
-# Ubuntu Hardening Script v3.4
+# Ubuntu Hardening Script v3.5
 
 Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
 
@@ -26,8 +26,8 @@ Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-serv
 ## Rask start
 
 ```bash
-chmod +x ubuntu_hardening_3.4.sh
-sudo ./ubuntu_hardening_3.4.sh
+chmod +x ubuntu_hardening_3.5.sh
+sudo ./ubuntu_hardening_3.5.sh
 ```
 
 Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
@@ -65,7 +65,7 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 
 ### Steg 2 – Sikkerhetsverktøy
 
-- Installerer `fail2ban`, `unattended-upgrades` og `ufw`.
+- Installerer `fail2ban`, `unattended-upgrades` og `ufw`. Er steg 1 hoppet over, kjøres `apt-get update` én gang før første installasjon.
 - Aktiverer automatiske sikkerhetsoppdateringer hvis det ikke allerede er på.
 - Oppretter en egen Fail2Ban-jail for SSH i `/etc/fail2ban/jail.d/hardening-sshd.conf`:
 
@@ -76,7 +76,7 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 | `bantime` | 1h | Første utestengelse |
 | `bantime.increment` | true | Gjengangere får doblet tid … |
 | `bantime.maxtime` | 1w | … opp til maks én uke |
-| `ignoreip` | valgfritt | IP-er/nett som aldri utestenges |
+| `ignoreip` | valgfritt | IP-er/nett som aldri utestenges. Mellomrom eller komma mellom verdiene; ugyldige verdier (f.eks. `n`) hoppes over med en advarsel |
 
 SSH-porten hentes automatisk fra sshd. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
 
@@ -103,6 +103,7 @@ Følgende settes (passordinnlogging beholdes):
 - `ClientAlive*` kobler bare fra døde forbindelser, ikke aktive sesjoner som står i ro.
 - Konfigurasjonen testes med `sshd -t` før reload, og effektive verdier verifiseres med `sshd -T` etterpå. Ved syntaksfeil rulles alt tilbake.
 - `AllowGroups` blir ikke satt hvis gruppen ikke finnes eller brukeren som kjører skriptet ikke er medlem, for å unngå utestengelse.
+- Var passordinnlogging **av** fra før (f.eks. cloud-images med `50-cloud-init.conf`), advarer skriptet om at den nå slås på. Dette er bevisst – se *Passord-SSH* under.
 
 ### Steg 4 – Brannmur (UFW)
 
@@ -121,7 +122,7 @@ Skrives til `/etc/sysctl.d/99-hardening.conf`:
 
 | Område | Innstillinger |
 |---|---|
-| Reverse path filter | `rp_filter = 2` (loose) som standard, `1` (strict) som valg |
+| Reverse path filter | `rp_filter = 2` (loose) som standard, `1` (strict) som valg. Strict settes også på eksisterende kort med en gang, siden kjernen bruker den høyeste av `all` og kortets egen verdi |
 | Source routing | Av for IPv4 og IPv6 |
 | ICMP redirects | Tas ikke imot (IPv4/IPv6) og sendes ikke |
 | ICMP/TCP | Ignorer broadcast-ping og falske feilmeldinger, SYN cookies, RFC 1337 |
@@ -188,10 +189,10 @@ Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det d
 | `/etc/security/limits.d/99-hardening.conf` | 5 |
 | `/etc/systemd/coredump.conf.d/99-hardening.conf` | 5 (kun hvis systemd-coredump er installert) |
 | `/etc/security/pwquality.conf.d/99-hardening.conf` | 6 |
-| `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer |
+| `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer (kun root, `600`) |
 | `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `# Managed by Ubuntu Hardening Script v3.4`. Skriptet endrer **ikke** `/etc/fstab`.
+Alle filer skriptet oppretter er merket med `# Managed by Ubuntu Hardening Script v3.5`. Skriptet endrer **ikke** `/etc/fstab`.
 
 ---
 
@@ -230,7 +231,7 @@ Merk at noen sysctl-verdier beholder sin nåværende verdi til neste reboot, sel
 
 **`unprivileged_bpf_disabled = 1`** kan ikke settes tilbake til 0 uten reboot.
 
-**Servere som har kjørt v3.3** kan ha en `tmpfs /run/shm …`-linje i `/etc/fstab`. v3.4 rører ikke fstab. Ønsker du å fjerne linjen, kommenter den ut manuelt og kontroller med `sudo findmnt --verify`.
+**Servere som har kjørt v3.3** kan ha en `tmpfs /run/shm …`-linje i `/etc/fstab`. v3.4 og nyere rører ikke fstab. Ønsker du å fjerne linjen, kommenter den ut manuelt og kontroller med `sudo findmnt --verify`.
 
 **Passord-SSH.** Den sterkeste kombinasjonen er:
 1. SSH begrenset til kjente IP-er i UFW
@@ -259,6 +260,20 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 ---
 
 ## Endringslogg
+
+### v3.5
+
+**Rettede feil**
+- Steg 5 endte alltid med «Applied with WARNINGS»: nøkkelnavnet `icmp_ignore_bogus_error_responses` inneholder ordet «error». Nå teller bare feilmeldinger fra sysctl (stderr).
+- Ugyldige verdier i Fail2Ban-whitelisten (f.eks. `n`) havnet rett i `ignoreip`. Nå valideres hver verdi.
+- `apt-get install` kunne feile når steg 1 ble hoppet over (utdaterte pakkelister).
+- Strict `rp_filter` virket ikke på eksisterende nettverkskort før reboot.
+- `limits.d`- og `coredump.conf.d`-filene ble ikke tatt backup av før de ble overskrevet.
+- Slutten av loggen kunne komme etter at prompten var tilbake.
+
+**Endret**
+- Advarsel når passordinnlogging var av fra før og nå slås på.
+- Loggfilen er nå kun lesbar for root.
 
 ### v3.4
 

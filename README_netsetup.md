@@ -1,4 +1,4 @@
-# Network Setup Script v2.0
+# Network Setup Script v2.1
 
 Interaktivt skript for å sette hostname og nettverk (netplan) på en nyinstallert Ubuntu-server. Bare kortet du velger endres, alt tas backup av, og ny nettverkskonfigurasjon rulles automatisk tilbake hvis du ikke bekrefter den.
 
@@ -27,8 +27,8 @@ Interaktivt skript for å sette hostname og nettverk (netplan) på en nyinstalle
 ## Rask start
 
 ```bash
-chmod +x netsetup_2.0.sh
-sudo ./netsetup_2.0.sh
+chmod +x netsetup_2.1.sh
+sudo ./netsetup_2.1.sh
 ```
 
 Skriptet spør før hvert valg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]` eller `[192.168.1.1]`.
@@ -74,8 +74,8 @@ Skriptet spør før hvert valg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 |---|---|---|
 | IP-adresse | Gyldig IPv4, ikke nett- eller broadcastadresse. `192.168.1.50/24` kan skrives direkte | Nåværende adresse |
 | Prefiks | 1–32 | Nåværende prefiks, ellers 24 |
-| Gateway | Gyldig IPv4, innenfor subnettet, ikke lik egen IP | Nåværende gateway (hvis den passer) |
-| DNS-servere | IPv4 eller IPv6, mellomrom- eller kommaseparert | Nåværende DNS |
+| Gateway | Valgfri. Gyldig IPv4, ikke lik egen IP. Tom = ingen default-rute (sekundært kort). Utenfor subnettet kan den legges inn som `on-link` (f.eks. `/32`-adresser hos skyleverandører) | Nåværende gateway (hvis den passer) |
+| DNS-servere | IPv4 eller IPv6, mellomrom- eller kommaseparert. Tomme lister (f.eks. bare `,`) avvises | Nåværende DNS |
 
 Ugyldig input avviser ikke skriptet, du blir bare spurt på nytt.
 
@@ -93,7 +93,7 @@ Ugyldig input avviser ikke skriptet, du blir bare spurt på nytt.
 
 Netplan *slår sammen* alle filer. Definerer to filer samme kort, blir f.eks. adressene kombinert. Derfor gjør skriptet dette:
 
-- Filer som konfigurerer **det valgte kortet** vises med innhold, og du blir spurt om de skal deaktiveres (standard ja). De flyttes til backupmappen, ikke slettes.
+- Filer som konfigurerer **det valgte kortet** vises med innhold, og du blir spurt om de skal deaktiveres (standard ja). De flyttes til backupmappen, ikke slettes. Kortet gjenkjennes på navn, `set-name` eller MAC-adresse (`match: macaddress`, som cloud-init ofte bruker).
 - Filer for **andre kort** beholdes urørt.
 
 Til slutt vises den nye konfigurasjonen, og du må bekrefte før noe endres.
@@ -103,7 +103,7 @@ Til slutt vises den nye konfigurasjonen, og du må bekrefte før noe endres.
 1. Backup av alle filer i `/etc/netplan/`.
 2. Ny fil skrives: `/etc/netplan/90-netsetup-<kort>.yaml` (rettigheter `600`).
 3. Valgte konfliktfiler flyttes til backupmappen.
-4. Hvis `50-cloud-init.yaml` ble deaktivert, slås cloud-init sin nettverkskonfig av, ellers lages filen på nytt ved reboot.
+4. Hvis `50-cloud-init.yaml` ble deaktivert, slås cloud-init sin nettverkskonfig av, ellers lages filen på nytt ved reboot. Utkommenterte eksempler (`# network: {config: disabled}`) regnes ikke som at den allerede er av.
 5. `netplan generate` validerer. Ved feil gjenopprettes alt, uten at noe er tatt i bruk.
 6. `netplan apply` aktiverer. Ved feil gjenopprettes og aktiveres den gamle konfigurasjonen.
 7. Kontroll: venter på IP (opptil 15 sekunder ved DHCP), pinger gateway og tester DNS-oppslag.
@@ -142,7 +142,7 @@ Til slutt viser skriptet:
 
 ```
 =======================================================
-       SUMMARY - NETWORK SETUP v2.0
+       SUMMARY - NETWORK SETUP v2.1
 =======================================================
  Hostname        : Changed (ubuntu -> web-01)
  Interface       : ens18
@@ -179,7 +179,7 @@ Til slutt viser skriptet:
 | `/var/log/netsetup.log` | Logg for alle kjøringer |
 | `/root/netsetup-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `# Managed by Network Setup Script v2.0`.
+Alle filer skriptet oppretter er merket med `# Managed by Network Setup Script v2.1`.
 
 ---
 
@@ -220,9 +220,11 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 
 **Statisk IP uten DNS.** Mulig, men da virker vanligvis ikke navneoppslag. Skriptet advarer.
 
+**Sekundære nettverkskort** (backup, lagring, privat LAN) skal normalt ikke ha default gateway. La gateway-feltet stå tomt, så lages ingen default-rute på kortet.
+
 **Gateway-ping feiler.** Noen rutere og brannmurer svarer ikke på ping. Det gir en advarsel, men er ikke nødvendigvis en feil. Sjekk DNS-testen og om du når andre maskiner.
 
-**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.4.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
+**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.5.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
 
 **v1.** Servere som har kjørt v1 kan ha `/etc/netplan/99-custom-net.yaml` og mappen `/etc/netplan/backup/`. v2 oppdager `99-custom-net.yaml` hvis den konfigurerer samme kort og tilbyr å deaktivere den. Mappen `backup/` røres ikke og kan slettes manuelt når du ikke trenger den.
 
@@ -245,6 +247,19 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 ---
 
 ## Endringslogg
+
+### v2.1
+
+**Rettede feil**
+- DNS- og domenelister som `,` eller `*.lan` ble godtatt som gyldige og ga tom liste i netplan-filen (globbing med `nullglob`).
+- Midlertidig konfigfil ble liggende i `/tmp` ved Ctrl+C.
+- Et utkommentert `config: disabled` i cloud-init-filene fikk skriptet til å tro at cloud-init-nettverk allerede var av.
+- Netplan-filer som bare matcher kortet på MAC-adresse ble ikke oppdaget som konflikt.
+- Slutten av loggen kunne komme etter at prompten var tilbake.
+
+**Nytt**
+- Statisk IP uten default gateway (sekundære kort).
+- Gateway utenfor subnettet som `on-link`-rute.
 
 ### v2.0
 

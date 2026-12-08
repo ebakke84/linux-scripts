@@ -1,4 +1,4 @@
-# Incident Triage Script v1.0
+# Incident Triage Script v1.1
 
 Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i riktig rekkefølge, leter etter kjente tegn på kompromittering og pakker alt i ett arkiv med SHA-256-sjekksum. Skriptet stopper ingenting, endrer ingen konfigurasjon og kontakter ikke nettet.
 
@@ -17,6 +17,7 @@ Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i rikt
 - [Resultatet](#resultatet)
 - [Etter kjøring](#etter-kjøring)
 - [Begrensninger](#begrensninger)
+- [Endringslogg](#endringslogg)
 
 ---
 
@@ -25,7 +26,7 @@ Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i rikt
 - [ ] **Ikke start på nytt eller slå av serveren.** Prosesser, nettverksforbindelser og minne går tapt.
 - [ ] **Ikke rydd først.** Ikke slett filer, drep prosesser eller endre passord før bevis er sikret.
 - [ ] **Isoler nettverket utenfra** om nødvendig: switch, hypervisor eller security group i skyen. Ikke via brannmuren på serveren, den kan være manipulert.
-- [ ] **Bruk ekstern disk eller USB** hvis mulig (`-o /mnt/usb`). Å skrive til den mistenkte disken kan overskrive slettede spor.
+- [ ] **Bruk ekstern disk eller USB** hvis mulig (`-o /mnt/usb`). Å skrive til den mistenkte disken kan overskrive slettede spor. Også midlertidige filer skrives dit, ikke til `/tmp`. FAT32/exFAT fungerer, men har ikke Unix-rettigheter (skriptet sier fra).
 - [ ] **Overfør skriptet fra en ren maskin**, og sjekk at det er uendret (`sha256sum`).
 
 ---
@@ -33,7 +34,7 @@ Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i rikt
 ## Rask start
 
 ```bash
-sudo ./incident_triage_1.0.sh -o /mnt/usb -d 14
+sudo ./incident_triage_1.1.sh -o /mnt/usb -d 14
 ```
 
 | Valg | Betydning |
@@ -58,7 +59,7 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 | 3 | Nettverk | Alle forbindelser med prosess, lyttende porter, ARP, ruter, DNS, brannmurregler |
 | 4 | Sesjoner og kontoer | Innloggede, `last`, `lastb`, `lastlog`, kontoer, sudoers, passordstatus (**ingen hasher kopieres**) |
 | 5 | SSH | `sshd -T`, alle `authorized_keys` med innhold, fingeravtrykk og tidsstempler |
-| 6 | Persistens | Cron, at, systemd-enheter og -generatorer, rc.local, init.d, skall-oppstartsfiler, `ld.so.preload`, PAM, kjernemoduler, modprobe, udev, motd, pakkebehandler-hooks |
+| 6 | Persistens | Cron, at, systemd-enheter, drop-ins (`*.service.d/*.conf`) og -generatorer, rc.local, init.d, skall-oppstartsfiler, `ld.so.preload`, PAM, kjernemoduler, modprobe, udev, motd, pakkebehandler-hooks |
 | 7 | Filsystem | Pakkekontroll, filer uten pakke, SUID/SGID, capabilities, `/tmp`, `/var/tmp`, `/dev/shm`, `/dev`, nylig endrede filer, web shells |
 | 8 | Logger | Kopi av auth/secure, syslog/messages, wtmp/btmp, audit og fail2ban-logger, journal for perioden, innloggingsoppsummering, skallhistorikk |
 | 9 | Containere | Docker/Podman med privilegier, nettverk og monteringer |
@@ -76,7 +77,7 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 - SUID/SGID-filer eller filer med capabilities uten pakke, eller nylig endret
 - PAM-moduler uten pakke
 - ELF-filer i temp-mapper, vanlige filer i `/dev`, mapper med navn som `...`
-- Mistenkelige mønstre i egne systemd-enheter
+- Mistenkelige mønstre i egne systemd-enheter og drop-ins (f.eks. `ExecStartPost=` i `override.conf`)
 - Vellykket SSH-innlogging fra IP med 5+ feilede forsøk
 - Mulige web shells
 - Historikkfil koblet til `/dev/null`
@@ -116,12 +117,14 @@ ir_<host>_<tid>.tar.gz
 ir_<host>_<tid>.tar.gz.sha256
 ```
 
-Mappe og filer har rettigheter `700`/`600`. Kontroller integriteten senere med:
+Mappe og filer har rettigheter `700`/`600` (ikke på FAT32/exFAT). `.sha256`-filen inneholder bare filnavnet, så den kan kontrolleres hvor som helst arkivet og sjekksumfilen ligger sammen:
 
 ```bash
 sha256sum -c ir_<host>_<tid>.tar.gz.sha256
 cd ir_<host>_<tid> && sha256sum -c SHA256SUMS
 ```
+
+Loggingen stoppes før arkivet lages, så `00_collection_log.txt` i arkivet er komplett. Linjene om arkivet og sjekksummen vises bare på skjermen.
 
 ---
 
@@ -142,3 +145,25 @@ cd ir_<host>_<tid> && sha256sum -c SHA256SUMS
 - **Kun det som finnes nå.** Slettede filer gjenopprettes ikke.
 - **Noen funn har naturlige forklaringer**: DKMS-moduler, egne verktøy i `/usr/bin`, pakker som endrer egne filer, oppdateringer i perioden.
 - Skriptet oppretter `/run/sshd` hvis den mangler (kreves av `sshd -T`). Den ligger i minnet og påvirker ikke disken.
+
+---
+
+## Endringslogg
+
+### v1.1
+
+**Rettet**
+- `.sha256`-filen inneholdt full sti, så `sha256sum -c` feilet etter at arkivet var kopiert til en annen maskin.
+- `tar` kunne lese loggen mens den ble skrevet («file changed as we read it»). Da ble arkivet meldt som mislykket og sjekksummen manglet.
+- `-o /root/` (skråstrek til slutt) eller en relativ sti gjorde at saksmappen selv ble listet som «nylig endret».
+- Skriptet stoppet på FAT32/exFAT-minnepinner fordi `chmod` feiler der.
+- Midlertidige filer (bl.a. kopi av auth-loggene) ble skrevet til `/tmp` på den mistenkte disken.
+- En kortlivet prosess kunne gi falsk HIGH «hidden from ps».
+- Kopiering av innhold og historikk kunne henge eller kopiere mapper ved symlenker til FIFO-er, enheter eller mapper.
+- Stier med mellomrom ble kuttet i pakkekontrollen, SUID-, capabilities- og «nylig endret»-listene.
+- PAM-moduler ble sjekket to ganger på merged-`/usr`-systemer.
+
+**Nytt**
+- systemd drop-ins (`*.service.d/*.conf`), også per bruker, samles inn og skannes.
+- `/etc/cron.d` sjekkes for filer uten pakke, og cron.hourly/daily/weekly/monthly for mistenkelige mønstre og nylige endringer.
+- «Nylig endret» dekker også `/bin`, `/sbin`, `/lib` og `/lib64` på systemer der de ikke er symlenker.

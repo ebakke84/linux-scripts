@@ -11,7 +11,7 @@
 #   - Keep your current SSH session open until you have verified a new login.
 # ==============================================================================
 
-SCRIPT_VERSION="3.4"
+SCRIPT_VERSION="3.5"
 MANAGED_TAG="# Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 F2B_JAIL="/etc/fail2ban/jail.d/hardening-sshd.conf"
 
@@ -29,7 +29,12 @@ LOG_FILE="/var/log/ubuntu-hardening.log"
 BACKUP_DIR="/root/hardening-backup-${TIMESTAMP}"
 mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
 
+# The log lists accounts, trusted IPs and firewall rules: root-only
+touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
 exec > >(tee -a "$LOG_FILE") 2>&1
+# Wait for tee at exit, so the end of the log is complete before the prompt returns
+TEE_PID=$!
+trap 'exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
 
 # ------------------------------------------------------------------------------
 #  HELPERS
@@ -67,6 +72,24 @@ restore_file() {
     local dst="$1"
     [[ -e "$BACKUP_DIR$dst" ]] || return 1
     cp -a "$BACKUP_DIR$dst" "$dst"
+}
+
+# apt-get install, refreshing the package lists once first if step 1 was skipped
+APT_UPDATED=0
+apt_install() {
+    if (( ! APT_UPDATED )); then
+        apt-get update >/dev/null 2>&1 && APT_UPDATED=1
+    fi
+    apt-get "${APT_OPTS[@]}" install "$@"
+}
+
+# IPv4/IPv6 address or network (CIDR)
+valid_net() {
+    if command -v python3 &>/dev/null; then
+        python3 -c 'import ipaddress,sys; ipaddress.ip_network(sys.argv[1], strict=False)' "$1" 2>/dev/null
+    else
+        [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ || $1 =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]
+    fi
 }
 
 ensure_sshd_rundir() {
@@ -188,7 +211,7 @@ echo "Runs apt full-upgrade (keeps existing config files) and ensures time sync 
 if ask_yes "Execute step 1?" y; then
     s1=""
     info "Updating package lists and upgrading packages..."
-    if apt-get update && apt-get "${APT_OPTS[@]}" full-upgrade; then
+    if apt-get update && APT_UPDATED=1 && apt-get "${APT_OPTS[@]}" full-upgrade; then
         ok "Packages upgraded."
         s1="Packages upgraded"
     else
@@ -209,7 +232,7 @@ if ask_yes "Execute step 1?" y; then
         fi
     else
         if ! systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | grep -q timesyncd; then
-            apt-get "${APT_OPTS[@]}" install systemd-timesyncd
+            apt_install systemd-timesyncd
         fi
         if timedatectl set-ntp true; then
             ok "systemd-timesyncd enabled."
@@ -228,7 +251,7 @@ fi
 header "STEP 2: Security tools (Fail2Ban, Unattended-Upgrades, UFW)"
 echo "Installs the tools, enables automatic security updates and a strict Fail2Ban SSH jail."
 if ask_yes "Execute step 2?" y; then
-    if apt-get "${APT_OPTS[@]}" install fail2ban unattended-upgrades ufw; then
+    if apt_install fail2ban unattended-upgrades ufw; then
         s2="Installed"
 
         # --- Unattended upgrades ---
@@ -248,12 +271,23 @@ EOF
         # --- Fail2Ban SSH jail ---
         F2B_PORTS=$(get_ssh_ports | tr ' ' ',')
         echo "  Trusted admin IPs/networks are never banned (e.g. office/VPN: '203.0.113.0/24')."
-        read -r -p "  -> Trusted IPs/networks, space separated (blank = none): " f2b_ignore
+        read -r -p "  -> Trusted IPs/networks, space separated (blank = none): " f2b_input
+        f2b_ignore=""
+        read -ra f2b_items <<<"${f2b_input//,/ }"
+        for item in "${f2b_items[@]}"; do
+            [[ ${item,,} =~ ^(n|no|nei|none)$ ]] && continue
+            if valid_net "$item"; then
+                f2b_ignore+=" $item"
+            else
+                warn "Invalid IP/network '$item' - not added to the whitelist."
+            fi
+        done
+        f2b_ignore=${f2b_ignore# }
 
         f2b_backend=""
         if [[ ! -f /var/log/auth.log ]]; then
             # No rsyslog auth.log: read from the systemd journal instead
-            apt-get "${APT_OPTS[@]}" install python3-systemd >/dev/null 2>&1 || true
+            apt_install python3-systemd >/dev/null 2>&1 || true
             f2b_backend=$'backend            = systemd\njournalmatch       = _SYSTEMD_UNIT=ssh.service + _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session'
         fi
 
@@ -363,6 +397,14 @@ if (( do_ssh )); then
     )
     [[ -n $allow_groups ]] && SSH_SETTINGS+=("AllowGroups $allow_groups")
 
+    # Password authentication is kept by design. Say so clearly if it was off before.
+    ensure_sshd_rundir
+    prev_pwauth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print $2}')
+    if [[ $prev_pwauth == "no" ]]; then
+        warn "SSH password authentication is currently OFF (key-only, e.g. cloud-init)."
+        warn "This step turns it ON - Fail2Ban, rate limiting and the password policy protect it."
+    fi
+
     SSHD_MAIN=/etc/ssh/sshd_config
     SSHD_DROPIN=/etc/ssh/sshd_config.d/00-hardening.conf
     removed_dropins=()
@@ -444,7 +486,7 @@ header "STEP 4: Firewall (UFW)"
 if ask_yes "Configure UFW firewall?" y; then
     if ! command -v ufw &>/dev/null; then
         info "UFW is not installed - installing..."
-        apt-get "${APT_OPTS[@]}" install ufw || warn "Could not install UFW."
+        apt_install ufw || warn "Could not install UFW."
     fi
 
     if command -v ufw &>/dev/null; then
@@ -616,25 +658,40 @@ kernel.unprivileged_bpf_disabled = 1
 fs.suid_dumpable = 0
 EOF
 
-    sysctl_out=$(sysctl -e --system 2>&1)
-    if [[ $? -eq 0 ]] && ! grep -qi 'error\|invalid' <<<"$sysctl_out"; then
+    # Only stderr counts: stdout lists every key set, and some key names contain "error"
+    sysctl_err=$(sysctl -e --system 2>&1 >/dev/null)
+    sysctl_rc=$?
+    if (( sysctl_rc == 0 )) && [[ -z $sysctl_err ]]; then
         ok "Sysctl settings applied."
-        s6="Completed (network/kernel hardened, rp_filter=$RP)"
+        s5="Completed (network/kernel hardened, rp_filter=$RP)"
     else
         warn "Some sysctl settings could not be applied:"
-        grep -i 'error\|invalid' <<<"$sysctl_out"
-        s6="Applied with WARNINGS"
+        [[ -n $sysctl_err ]] && echo "$sysctl_err"
+        s5="Applied with WARNINGS"
+    fi
+
+    # The kernel uses max(all, <interface>) for rp_filter. Existing interfaces
+    # already have 2, so strict mode would only take effect after a reboot.
+    if (( RP == 1 )); then
+        for f in /proc/sys/net/ipv4/conf/*/rp_filter; do
+            iface=${f%/rp_filter}; iface=${iface##*/}
+            [[ $iface == all || $iface == default ]] && continue
+            echo 1 > "$f" 2>/dev/null || warn "Could not set rp_filter=1 on $iface."
+        done
+        info "Strict rp_filter also applied to existing interfaces."
     fi
 
     # Disable core dumps
     mkdir -p /etc/security/limits.d
+    backup_file /etc/security/limits.d/99-hardening.conf
     printf '%s\n* hard core 0\n' "$MANAGED_TAG" > /etc/security/limits.d/99-hardening.conf
     if dpkg -s systemd-coredump &>/dev/null; then
         mkdir -p /etc/systemd/coredump.conf.d
+        backup_file /etc/systemd/coredump.conf.d/99-hardening.conf
         printf '%s\n[Coredump]\nStorage=none\nProcessSizeMax=0\n' "$MANAGED_TAG" > /etc/systemd/coredump.conf.d/99-hardening.conf
     fi
     ok "Core dumps disabled."
-    STATUS[5]="$s6, core dumps off"
+    STATUS[5]="$s5, core dumps off"
 fi
 
 # ==============================================================================
@@ -644,7 +701,7 @@ header "STEP 6: Password policy (important when SSH uses passwords)"
 echo "Min. 14 characters, 3 character classes, dictionary & username checks."
 echo "Applies to NEW passwords; existing passwords are not checked."
 if ask_yes "Execute step 6?" y; then
-    if apt-get "${APT_OPTS[@]}" install libpam-pwquality; then
+    if apt_install libpam-pwquality; then
         mkdir -p /etc/security/pwquality.conf.d
         PWQ_FILE=/etc/security/pwquality.conf.d/99-hardening.conf
         backup_file "$PWQ_FILE"
@@ -659,10 +716,10 @@ enforce_for_root
 EOF
         if grep -q pam_pwquality /etc/pam.d/common-password; then
             ok "Password policy active."
-            s7="Completed (min 14 chars, 3 classes)"
+            s6="Completed (min 14 chars, 3 classes)"
         else
             warn "pam_pwquality is not in /etc/pam.d/common-password - run 'pam-auth-update'."
-            s7="Policy written, PAM NOT active"
+            s6="Policy written, PAM NOT active"
         fi
 
         # Accounts with empty passwords
@@ -671,7 +728,7 @@ EOF
             warn "Accounts with EMPTY passwords: $empty_pw"
             if ask_yes "  -> Lock these accounts?" y; then
                 for u in $empty_pw; do passwd -l "$u" >/dev/null && ok "Locked $u"; done
-                s7+=", empty-password accounts locked"
+                s6+=", empty-password accounts locked"
             fi
         else
             ok "No accounts with empty passwords."
@@ -682,7 +739,7 @@ EOF
         if [[ $(passwd -S root 2>/dev/null | awk '{print $2}') == "P" ]]; then
             info "root has a password (console only - SSH root login is blocked if step 3 was run)."
         fi
-        STATUS[6]="$s7"
+        STATUS[6]="$s6"
     else
         warn "Could not install libpam-pwquality."
         STATUS[6]="FAILED (package installation)"

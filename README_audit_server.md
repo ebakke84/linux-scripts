@@ -1,10 +1,10 @@
-# Server Audit Script v3.1
+# Server Audit Script v3.2
 
 Skript for å kartlegge en Linux-server: hvem som har tilgang, hva som kjører, hva som skjer automatisk og hva som er endret utenom pakkesystemet. Skriptet **endrer ingenting** på serveren. Hver kjøring lagrer en baseline, og neste kjøring viser hva som har endret seg siden sist.
 
 **Støttede systemer:** Ubuntu/Debian og RHEL-familien (RHEL, Rocky, Alma, CentOS Stream)
 
-> **Bruk:** Overta en ukjent server, dokumentere før og etter herding, oppdage avdrift over tid, planlegge migrering, og som dokumentasjon ved revisjon. Ved mistanke om innbrudd: bruk `incident_triage_1.0.sh` i stedet.
+> **Bruk:** Overta en ukjent server, dokumentere før og etter herding, oppdage avdrift over tid, planlegge migrering, og som dokumentasjon ved revisjon. Ved mistanke om innbrudd: bruk `incident_triage_1.1.sh` i stedet.
 
 ---
 
@@ -25,8 +25,8 @@ Skript for å kartlegge en Linux-server: hvem som har tilgang, hva som kjører, 
 ## Rask start
 
 ```bash
-chmod +x audit_server_3.1.sh
-sudo ./audit_server_3.1.sh
+chmod +x audit_server_3.2.sh
+sudo ./audit_server_3.2.sh
 ```
 
 Typisk kjøretid er under ett minutt. Pakkekontrollen på RHEL (`rpm -Va`) kan ta flere minutter. Bruk `-f` for å hoppe over den. Log4j-skanningen tar lengre tid på servere med mange Java-applikasjoner. Bruk `-j` for å hoppe over den.
@@ -34,7 +34,7 @@ Typisk kjøretid er under ett minutt. Pakkekontrollen på RHEL (`rpm -Va`) kan t
 **Anbefalt rekkefølge med de andre skriptene:**
 
 ```
-netsetup_2.0.sh  →  audit_server_3.1.sh  →  ubuntu_hardening_3.4.sh  →  audit_server_3.1.sh
+netsetup_2.1.sh  →  audit_server_3.2.sh  →  ubuntu_hardening_3.5.sh  →  audit_server_3.2.sh
 ```
 
 Den første rapporten viser hva som må tas hensyn til før herding (porter i bruk, nøkler, tjenester). Den andre bekrefter resultatet, og endringslisten viser nøyaktig hva herdingen endret.
@@ -48,7 +48,7 @@ Den første rapporten viser hva som må tas hensyn til før herding (porter i br
 | `-o DIR` | Utdatamappe (standard `/var/log/server-audit`) |
 | `-n` | Ikke sammenlign med forrige baseline |
 | `-f` | Hopp over pakkekontroll (raskere). Forrige resultat tas med i baseline, så det ikke vises som endring |
-| `-j` | Hopp over Log4j-skanning av `.jar`/`.war`/`.ear` |
+| `-j` | Hopp over Log4j-skanning av `.jar`/`.war`/`.ear`. Forrige resultat tas med i baseline, så det ikke vises som endring |
 | `-h` | Hjelp |
 
 ---
@@ -60,7 +60,7 @@ Den første rapporten viser hva som må tas hensyn til før herding (porter i br
 | 1 | System | OS, kjerne, oppetid, virtualisering, om reboot kreves |
 | 2 | Kontoer og rettigheter | UID 0-kontoer, kontoer med skall, hvem som kan logge inn med passord, tomme passord, medlemmer av `sudo`/`wheel`/`admin` (også primærgruppe), aktive sudoers-regler |
 | 3 | SSH | **Effektive** innstillinger fra `sshd -T`, alle `authorized_keys` (fra `AuthorizedKeysFile`) med fingeravtrykk, opsjoner, eier og rettigheter |
-| 4 | Nettverk, brannmur, Fail2Ban | Kort og ruter, lyttende porter, UFW / firewalld / iptables, Fail2Ban-jails og antall utestengte |
+| 4 | Nettverk, brannmur, Fail2Ban | Kort og ruter, lyttende porter, UFW / firewalld / iptables / nftables, Fail2Ban-jails og antall utestengte |
 | 5 | Planlagte jobber | System-cron, cron-mapper, bruker-crontabs, `at`-jobber, systemd-timere |
 | 6 | Tjenester | Kjørende, aktiverte og feilede tjenester |
 | 7 | Pakker og programvare | Ventende oppdateringer (og sikkerhetsoppdateringer), filer endret siden installasjon, `/opt`, `/usr/local`, snaps, SUID/SGID-filer |
@@ -86,7 +86,7 @@ Apt og dnf oppdaterer bare Java fra pakkene. JVM-er som følger med applikasjone
 
 LTS-versjoner (8, 11, 17, 21, 25) og nyeste versjon står øverst i Java-seksjonen i skriptet (`JAVA_LTS`, `JAVA_LATEST`). Oppdater `JAVA_LATEST` når en ny versjon kommer (mars og september).
 
-**Kjørende Java-prosesser.** Viser bruker, systemd-tjeneste, jar eller hovedklasse og hvilken JVM som brukes. Funn: Java-applikasjon som kjører som root, og prosess som kjører en JVM som er byttet ut på disk (oppdatert, men ikke restartet).
+**Kjørende Java-prosesser.** Viser bruker, systemd-tjeneste, jar eller hovedklasse og hvilken JVM som brukes. Funn: Java-applikasjon som kjører som root, og prosess som kjører en JVM som er byttet ut på disk (oppdatert, men ikke restartet). Både selve `java`-filen og klassebiblioteket (`lib/modules`) sjekkes, likt med `upgrade_check`.
 
 **Log4j.** Alle `.jar`, `.war` og `.ear` under `/opt`, `/srv`, `/usr/local`, `/usr/share`, `/var/lib`, `/var/www`, `/var/opt`, `/home`, `/root` og i JVM-mappene blir åpnet. Skriptet leser versjonen fra Maven-metadata, sjekker om `JndiLookup.class` finnes, og går inn i arkiver inni arkiver (fat jars, `WEB-INF/lib`) opptil tre nivåer ned.
 
@@ -148,7 +148,7 @@ Neste kjøring sammenligner automatisk med forrige baseline for samme vertsnavn:
 Planlagt kjøring, f.eks. ukentlig fra `/etc/cron.d/server-audit`:
 
 ```
-30 6 * * 1 root /usr/local/sbin/audit_server_3.1.sh -f >/dev/null 2>&1
+30 6 * * 1 root /usr/local/sbin/audit_server_3.2.sh -f >/dev/null 2>&1
 ```
 
 ---
@@ -169,7 +169,7 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 
 ## Viktige merknader
 
-**Oppdateringslisten er ikke ferskere enn pakkelistene.** På Ubuntu oppdaterer ikke skriptet listene. Rapporten viser hvor gamle de er. Kjør `sudo apt update` først for ferske tall.
+**Oppdateringslisten er ikke ferskere enn pakkelistene.** Skriptet kontakter ikke nettet: på Ubuntu/Debian oppdateres ikke apt-listene, og på RHEL brukes bare dnf/yum sin hurtigbuffer (`-C`). Kjør `sudo apt update` eller `sudo dnf makecache` først for ferske tall.
 
 **Endrede pakkefiler er ikke alltid manipulering.** Noen pakker endrer egne filer etter installasjon (f.eks. CA-bundles). Sjekk funnet, men ikke konkluder ut fra det alene.
 
@@ -177,11 +177,26 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 
 **Java i containere** (`/var/lib/docker`) og på nettverksdisker skannes ikke. Skann container-images separat.
 
-**Ved mistanke om innbrudd** er denne rapporten ikke nok. Bruk `incident_triage_1.0.sh`, som sikrer bevis i riktig rekkefølge.
+**Ved mistanke om innbrudd** er denne rapporten ikke nok. Bruk `incident_triage_1.1.sh`, som sikrer bevis i riktig rekkefølge.
 
 ---
 
 ## Endringslogg
+
+### v3.2
+
+**Rettet**
+- Tom `/opt` ga linjen `/opt/` i baseline, og senere en falsk `REMOVED /opt/`.
+- Med `-j` forsvant Log4j-funnene fra baseline og ble vist som `REMOVED`. Nå tas forrige resultat med, som for `-f`.
+- Ren nftables (uten ufw/firewalld/iptables-regler) ga falskt «No active host firewall found».
+- Stier med mellomrom ble kuttet i pakkekontrollen (`dpkg --verify` / `rpm -Va`) og i SUID-listen.
+- Filer i `/etc/sudoers.d/` som sudo selv ignorerer (navn med `.` eller som slutter på `~`, f.eks. `.dpkg-old`) ble rapportert som aktive regler.
+- Nøkkellinjer med innledende mellomrom i `authorized_keys` ble vist som opsjoner.
+- Slutten av rapporten kunne komme etter at prompten var tilbake.
+
+**Endret**
+- På RHEL brukes `dnf -C` (bare hurtigbuffer), så skriptet aldri kontakter nettet.
+- Utskiftet JVM oppdages også når bare `lib/modules` er byttet ut.
 
 ### v3.1
 

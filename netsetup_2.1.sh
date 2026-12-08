@@ -14,7 +14,7 @@
 #     use the console, or run the script inside tmux/screen.
 # ==============================================================================
 
-SCRIPT_VERSION="2.0"
+SCRIPT_VERSION="2.1"
 MANAGED_TAG="# Managed by Network Setup Script v${SCRIPT_VERSION}"
 CONFIRM_TIMEOUT=120
 CONFIRM_FILE="/run/netsetup-confirm"
@@ -41,6 +41,10 @@ mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
 
 # tee ignores HUP/PIPE so logging continues even if the SSH session drops
 exec > >(trap '' HUP PIPE; exec tee --output-error=warn -a "$LOG_FILE") 2>&1
+# At exit: remove the temp config (also on Ctrl+C) and wait for tee to finish the log
+TEE_PID=$!
+TMP_CFG=""
+trap '[[ -n $TMP_CFG ]] && rm -f "$TMP_CFG"; exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
 
 # ------------------------------------------------------------------------------
 #  HELPERS
@@ -99,10 +103,18 @@ backup_file() {
     cp -a "$src" "$BACKUP_DIR$src"
 }
 
+# "1.1.1.1, 9.9.9.9" / "a b" -> array items. read -a never expands globs
+# (an unquoted 'for x in $list' with nullglob would turn '*.lan' into nothing).
+split_list() {  # split_list "input" ARRAYNAME
+    local -n __out=$2
+    read -ra __out <<<"${1//,/ }"
+}
+
 # "1.1.1.1, 9.9.9.9" / "a b" -> "1.1.1.1", "9.9.9.9"   (quoted YAML flow list items)
 yaml_list() {
-    local item out=()
-    for item in ${1//,/ }; do out+=("\"$item\""); done
+    local item items out=()
+    split_list "$1" items
+    for item in "${items[@]}"; do out+=("\"$item\""); done
     local IFS=","
     echo "${out[*]}" | sed 's/,/, /g'
 }
@@ -157,16 +169,24 @@ sys.exit(ipaddress.IPv4Address(sys.argv[2]) not in ipaddress.IPv4Interface(sys.a
 PY
 }
 
+# Blank, or a valid IPv4 that is not the host's own address (subnet checked separately)
+valid_gateway_input() {
+    [[ -z $1 ]] && return 0
+    valid_ipv4 "$1" && [[ $1 != "$IP_ADDR" ]]
+}
+
 valid_dns_list() {
-    local d
-    [[ -n $1 ]] || return 1
-    for d in ${1//,/ }; do valid_ip_any "$d" || return 1; done
+    local d items
+    split_list "$1" items
+    (( ${#items[@]} > 0 )) || return 1
+    for d in "${items[@]}"; do valid_ip_any "$d" || return 1; done
 }
 
 valid_domain_list() {
-    local d
-    [[ -n $1 ]] || return 1
-    for d in ${1//,/ }; do
+    local d items
+    split_list "$1" items
+    (( ${#items[@]} > 0 )) || return 1
+    for d in "${items[@]}"; do
         [[ $d =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || return 1
     done
 }
@@ -259,7 +279,11 @@ post_checks() {
             warn "Gateway $gw does not answer ping (ICMP may be blocked)."
         fi
     else
-        warn "No default route via $IFACE."
+        if [[ $MODE == "Static" && -z $GATEWAY ]]; then
+            info "No default route via $IFACE (none configured)."
+        else
+            warn "No default route via $IFACE."
+        fi
     fi
     if timeout 5 getent hosts archive.ubuntu.com &>/dev/null; then
         ok "DNS lookup works."
@@ -480,7 +504,7 @@ select choice in "DHCP" "Static" "Cancel"; do
     esac
 done
 
-IP_ADDR="" CIDR="" GATEWAY="" DNS_INPUT="" SEARCH_INPUT=""
+IP_ADDR="" CIDR="" GATEWAY="" GW_ONLINK=0 DNS_INPUT="" SEARCH_INPUT=""
 DHCP_OWN_DNS=0
 
 if [[ $MODE == "Static" ]]; then
@@ -494,8 +518,23 @@ if [[ $MODE == "Static" ]]; then
     fi
 
     GW_DEFAULT=""
-    valid_gateway "$CUR_GW" && GW_DEFAULT="$CUR_GW"
-    ask_value GATEWAY "  -> Gateway (must be inside $IP_ADDR/$CIDR)" "$GW_DEFAULT" valid_gateway
+    valid_gateway_input "$CUR_GW" && [[ -n $CUR_GW ]] && GW_DEFAULT="$CUR_GW"
+    echo "     Leave the gateway blank for a secondary NIC (backup/storage/private LAN)"
+    echo "     that must not get a default route."
+    while true; do
+        ask_value GATEWAY "  -> Default gateway (blank = none)" "$GW_DEFAULT" valid_gateway_input
+        GW_ONLINK=0
+        if [[ -z $GATEWAY ]]; then
+            info "No default route will be configured on $IFACE."
+            break
+        fi
+        valid_gateway "$GATEWAY" && break
+        if ask_yes "  -> $GATEWAY is outside $IP_ADDR/$CIDR. Add it as an on-link route (common with /32 cloud addresses)?" n; then
+            GW_ONLINK=1
+            break
+        fi
+        GW_DEFAULT=""
+    done
 
     if ask_yes "  -> Configure DNS servers? (strongly recommended for static IP)" y; then
         DNS_DEFAULT=""
@@ -539,9 +578,12 @@ chmod 600 "$TMP_CFG"
         echo "      dhcp4: false"
         echo "      addresses:"
         echo "        - ${IP_ADDR}/${CIDR}"
-        echo "      routes:"
-        echo "        - to: 0.0.0.0/0"
-        echo "          via: ${GATEWAY}"
+        if [[ -n $GATEWAY ]]; then
+            echo "      routes:"
+            echo "        - to: 0.0.0.0/0"
+            echo "          via: ${GATEWAY}"
+            (( GW_ONLINK )) && echo "          on-link: true"
+        fi
     fi
     (( IPV6_RA_OFF )) && echo "      accept-ra: false"
     if [[ -n $DNS_INPUT ]]; then
@@ -558,10 +600,13 @@ sed 's/^/      /' "$TMP_CFG"
 # --- Other netplan files that also configure this interface ---
 # (netplan MERGES files: two files for the same interface give e.g. combined addresses)
 iface_re=$(sed 's/[][\.*^$+?(){}|/]/\\&/g' <<<"$IFACE")
+IFACE_MAC=$(cat "/sys/class/net/$IFACE/address" 2>/dev/null)
 TO_DISABLE=()
 for f in /etc/netplan/*.yaml; do
     [[ $f == "$CONFIG_FILE" ]] && continue
-    if grep -qE "^[[:space:]]+[\"']?${iface_re}[\"']?:([[:space:]]|$)|name:[[:space:]]*[\"']?${iface_re}[\"']?[[:space:]]*$" "$f"; then
+    # By name, by set-name, or by 'match: macaddress' (cloud-init often matches on MAC only)
+    if grep -qE "^[[:space:]]+[\"']?${iface_re}[\"']?:([[:space:]]|$)|name:[[:space:]]*[\"']?${iface_re}[\"']?[[:space:]]*$" "$f" \
+       || { [[ -n $IFACE_MAC ]] && grep -qiE "^[^#]*macaddress:[[:space:]]*[\"']?${IFACE_MAC}[\"']?" "$f"; }; then
         echo ""
         warn "$f also configures $IFACE:"
         sed 's/^/      /' "$f"
@@ -609,7 +654,8 @@ fi
 
 # cloud-init regenerates 50-cloud-init.yaml on reboot unless its network config is disabled
 if [[ " ${DISABLED_FILES[*]} " == *cloud-init* && -d /etc/cloud/cloud.cfg.d ]]; then
-    if ! grep -rqsE 'config:[[:space:]]*disabled' /etc/cloud/cloud.cfg.d/ /etc/cloud/cloud.cfg; then
+    # Only uncommented lines count (examples such as '# network: {config: disabled}' are common)
+    if [[ -z $(grep -rhsE '^[^#]*config:[[:space:]]*disabled' /etc/cloud/cloud.cfg.d/ /etc/cloud/cloud.cfg) ]]; then
         printf '%s\nnetwork: {config: disabled}\n' "$MANAGED_TAG" > "$CLOUD_NET_CFG"
         CLOUD_NET_CFG_CREATED=1
         info "cloud-init network config disabled ($CLOUD_NET_CFG)."
@@ -642,7 +688,9 @@ post_checks
 if confirm_change; then
     ok "New network configuration kept."
     if [[ $MODE == "Static" ]]; then
-        STATUS_NET="Completed (static ${IP_ADDR}/${CIDR}, gw ${GATEWAY}${DNS_INPUT:+, dns $DNS_INPUT})"
+        gw_txt="${GATEWAY:-none}"
+        (( GW_ONLINK )) && gw_txt+=" on-link"
+        STATUS_NET="Completed (static ${IP_ADDR}/${CIDR}, gw ${gw_txt}${DNS_INPUT:+, dns $DNS_INPUT})"
     else
         STATUS_NET="Completed (DHCP${DNS_INPUT:+, own dns $DNS_INPUT})"
     fi

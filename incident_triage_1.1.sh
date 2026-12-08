@@ -16,7 +16,7 @@
 #     "nothing found", not "nothing there".
 # ==============================================================================
 
-SCRIPT_VERSION="1.0"
+SCRIPT_VERSION="1.1"
 OUT_BASE="/root"
 DAYS=7
 
@@ -53,18 +53,39 @@ export LC_ALL=C
 HOST=$(hostname -s 2>/dev/null || hostname)
 TS=$(date +%Y%m%d_%H%M%S)
 CASE_ID="ir_${HOST}_${TS}"
+# Absolute path without '//' or '.', so the case folder can be excluded from find
+if ! mkdir -p "$OUT_BASE" || ! OUT_BASE=$(readlink -f "$OUT_BASE"); then
+    echo "Cannot create $OUT_BASE"
+    exit 1
+fi
 CASE_DIR="$OUT_BASE/$CASE_ID"
-if ! mkdir -p "$CASE_DIR"/{logs,histories} || ! chmod 700 "$CASE_DIR"; then
+if ! mkdir -p "$CASE_DIR"/{logs,histories}; then
     echo "Cannot create $CASE_DIR"
     exit 1
+fi
+PERM_NOTE=""
+if ! chmod 700 "$CASE_DIR" 2>/dev/null; then
+    # FAT32/exFAT (typical USB sticks) has no Unix permissions - continue anyway
+    PERM_NOTE="Could not restrict permissions on $CASE_DIR (FAT/exFAT?). Keep the media under your control."
 fi
 NOW=$(date +%s)
 SINCE=$(( NOW - DAYS * 86400 ))
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+# Temp files go next to the case folder (on the external media when -o is used),
+# not to /tmp on the suspect disk. Removed at exit, never archived.
+WORK="$OUT_BASE/.${CASE_ID}.work"
+if ! mkdir -p "$WORK"; then
+    echo "Cannot create $WORK"
+    exit 1
+fi
+chmod 700 "$WORK" 2>/dev/null
 
+# Keep the terminal on fd 3/4: logging is stopped before the archive is made,
+# so tar never reads a log that is still being written
+exec 3>&1 4>&2
 exec > >(tee -a "$CASE_DIR/00_collection_log.txt") 2>&1
+TEE_PID=$!
+trap 'rm -rf "$WORK"; exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
 
 # ------------------------------------------------------------------------------
 #  HELPERS
@@ -105,7 +126,10 @@ dump_files() {
             echo "===== $f"
             stat -c '      owner=%U:%G mode=%a size=%s mtime=%y ctime=%z' "$f" 2>/dev/null
             [[ -L $f ]] && echo "      symlink -> $(readlink "$f")"
-            if [[ ! -s $f ]]; then
+            if [[ ! -f $f ]]; then
+                # Symlink to a FIFO, device or directory: never read it (could hang)
+                echo "      (not a regular file)"
+            elif [[ ! -s $f ]]; then
                 echo "      (empty)"
             elif (( $(stat -Lc %s "$f") <= 1048576 )) && grep -Iq . "$f" 2>/dev/null; then
                 cat "$f"
@@ -141,7 +165,7 @@ scan_susp() {
 }
 
 FIND_PRUNE=( \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap
-    -o -path /var/lib/docker -o -path /var/lib/containers -o -path "$CASE_DIR"
+    -o -path /var/lib/docker -o -path /var/lib/containers -o -path "$CASE_DIR" -o -path "$WORK"
     -o -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype smb3
     -o -fstype fuse.sshfs -o -fstype squashfs -o -fstype proc -o -fstype sysfs \) -prune -o )
 
@@ -273,6 +297,7 @@ proc_pids=$(ls -1 /proc | grep -E '^[0-9]+$' | sort -u)
 for pid in $(comm -13 <(echo "$ps_pids") <(echo "$proc_pids")); do
     [[ -d /proc/$pid ]] || continue                      # ended meanwhile
     ps -p "$pid" &>/dev/null && continue                 # started meanwhile
+    [[ -d /proc/$pid ]] || continue                      # ended while ps ran
     finding HIGH "PID $pid exists in /proc but is hidden from ps ($(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null | cut -c1-120))"
 done
 ok "Done."
@@ -402,11 +427,12 @@ for f in /var/spool/cron/crontabs/* /var/spool/cron/*; do [[ -f $f ]] && USER_CR
 dump_files 06_cron.txt "${CRON_FILES[@]}" "${USER_CRON[@]}"
 have atq && collect 06_cron.txt "atq"
 dump_files 06_cron.txt /var/spool/cron/atjobs/* /var/spool/at/*
-scan_susp "Cron" MEDIUM /etc/crontab /etc/cron.d/* "${USER_CRON[@]}"
-for f in /etc/cron.d/* "${USER_CRON[@]}"; do
+PERIODIC_CRON=(/etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/*)
+scan_susp "Cron" MEDIUM /etc/crontab /etc/anacrontab /etc/cron.d/* "${USER_CRON[@]}" "${PERIODIC_CRON[@]}"
+for f in /etc/crontab /etc/anacrontab /etc/cron.d/* "${USER_CRON[@]}" "${PERIODIC_CRON[@]}"; do
     is_recent "$f" && finding MEDIUM "Cron file changed in the last $DAYS days: $f"
 done
-check_unowned MEDIUM "Cron scripts" /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/*
+check_unowned MEDIUM "Cron files" /etc/cron.d/* "${PERIODIC_CRON[@]}"
 
 # --- systemd ---
 collect 06_systemd.txt "systemctl list-unit-files --no-pager"
@@ -428,11 +454,15 @@ for dir in /etc/systemd/system /run/systemd/system /usr/local/lib/systemd/system
             /usr/lib/*|/lib/*) VENDOR_UNITS+=("$f") ;;
             *)                 ADMIN_UNITS+=("$f") ;;
         esac
-    done < <(find "$real" -maxdepth 2 -type f \( -name '*.service' -o -name '*.timer' -o -name '*.socket' -o -name '*.path' \) 2>/dev/null)
+    # Drop-ins (<unit>.d/*.conf) too: 'ExecStartPost=' in an override is a common backdoor
+    done < <(find "$real" -maxdepth 2 -type f \( -name '*.service' -o -name '*.timer' -o -name '*.socket' -o -name '*.path' \
+                  -o -path '*.d/*.conf' \) 2>/dev/null)
 done
 while IFS=: read -r _ _ uid _ _ home _; do
     (( uid == 0 || uid >= 1000 )) || continue
-    for f in "$home"/.config/systemd/user/*.{service,timer,socket,path}; do ADMIN_UNITS+=("$f"); done
+    for f in "$home"/.config/systemd/user/*.{service,timer,socket,path} "$home"/.config/systemd/user/*.d/*.conf; do
+        ADMIN_UNITS+=("$f")
+    done
 done < /etc/passwd
 
 dump_files 06_systemd_admin_units.txt "${ADMIN_UNITS[@]}"
@@ -479,7 +509,8 @@ fi
 dump_files 06_pam.txt /etc/pam.d/*
 PAM_MODS=()
 while IFS= read -r f; do PAM_MODS+=("$f"); done < <(find /lib/security /lib64/security /usr/lib/security /usr/lib64/security \
-    /lib/*/security /usr/lib/*/security -maxdepth 1 -type f -name '*.so' 2>/dev/null | sort -u)
+    /lib/*/security /usr/lib/*/security -maxdepth 1 -type f -name '*.so' 2>/dev/null \
+    | xargs -r -d '\n' readlink -f | sort -u)     # /lib and /usr/lib are the same on merged-/usr
 check_unowned HIGH "PAM modules" "${PAM_MODS[@]}"
 for f in /etc/pam.d/*; do
     is_recent "$f" && finding MEDIUM "PAM config changed in the last $DAYS days: $f"
@@ -522,7 +553,9 @@ case $FAMILY in
     rhel)   timeout 3600 rpm -Va      > "$CASE_DIR/07_package_verify.txt" 2>&1 ;;
 esac
 if [[ -s $CASE_DIR/07_package_verify.txt ]]; then
-    changed_bins=$(awk 'substr($1, 3, 1) == "5" { if (NF >= 3) { a = $2; p = $3 } else { a = ""; p = $2 }
+    # Path = rest of the line after the flags and the optional attribute letter (paths may contain spaces)
+    changed_bins=$(awk 'substr($1, 3, 1) == "5" { p = $0; sub(/^[^[:space:]]+[[:space:]]+/, "", p); a = ""
+                        if (p ~ /^[a-z][[:space:]]+\//) { a = substr(p, 1, 1); sub(/^[a-z][[:space:]]+/, "", p) }
                         if (a != "c") print p }' "$CASE_DIR/07_package_verify.txt" | sort -u)
     if [[ -n $changed_bins ]]; then
         sys_changed=$(grep -E '^/(usr/)?(s?bin|lib[0-9x]*)/' <<<"$changed_bins")
@@ -547,7 +580,8 @@ check_unowned MEDIUM "Files in /usr/bin, /usr/sbin" "${BIN_FILES[@]}"
 info "Searching for SUID/SGID files and file capabilities..."
 timeout 1200 find / "${FIND_PRUNE[@]}" -type f \( -perm -4000 -o -perm -2000 \) -printf '%TY-%Tm-%Td %TH:%TM  %u:%g %m  %p\n' 2>/dev/null \
     | sort -k5 > "$CASE_DIR/07_suid_sgid.txt"
-mapfile -t SUID_FILES < <(awk '{print $NF}' "$CASE_DIR/07_suid_sgid.txt")
+# Strip the 4 leading fields (date time owner mode) - the path may contain spaces
+mapfile -t SUID_FILES < <(sed -E 's/^([^ ]+ +){4}//' "$CASE_DIR/07_suid_sgid.txt")
 check_unowned HIGH "SUID/SGID files" "${SUID_FILES[@]}"
 for f in "${SUID_FILES[@]}"; do
     is_recent "$f" && finding HIGH "SUID/SGID file changed in the last $DAYS days: $f"
@@ -555,7 +589,8 @@ done
 if have getcap; then
     timeout 1200 find / "${FIND_PRUNE[@]}" -type f -perm /111 -print0 2>/dev/null \
         | xargs -0 -r getcap 2>/dev/null > "$CASE_DIR/07_capabilities.txt"
-    mapfile -t CAP_FILES < <(awk '{print $1}' "$CASE_DIR/07_capabilities.txt")
+    # "path cap=ep" (new getcap) or "path = cap+ep" (old) - the path may contain spaces
+    mapfile -t CAP_FILES < <(sed -E 's/( =)? [^ ]+$//' "$CASE_DIR/07_capabilities.txt")
     check_unowned HIGH "Files with capabilities" "${CAP_FILES[@]}"
 fi
 
@@ -578,14 +613,17 @@ dev_files=$(find /dev -path /dev/shm -prune -o -path /dev/mqueue -prune -o -type
 
 # --- Recently changed files in system locations ---
 info "Listing files changed in the last $DAYS days in system locations..."
-RECENT_DIRS=(/etc /usr/bin /usr/sbin /usr/lib /usr/local /boot /root /opt /var/spool/cron /var/www /srv)
+# /bin, /sbin, /lib are symlinks on merged-/usr systems and skipped below; real dirs elsewhere
+RECENT_DIRS=(/etc /bin /sbin /lib /lib64 /usr/bin /usr/sbin /usr/lib /usr/local /boot /root /opt /var/spool/cron /var/www /srv)
 existing=()
 for d in "${RECENT_DIRS[@]}"; do [[ -d $d && ! -L $d ]] && existing+=("$d"); done
 timeout 1200 find "${existing[@]}" "${FIND_PRUNE[@]}" -type f \( -newermt "@$SINCE" -o -newerct "@$SINCE" \) \
     -printf '%TY-%Tm-%Td %TH:%TM  ctime %CY-%Cm-%Cd %CH:%CM  %u:%g %m %10s  %p\n' 2>/dev/null \
     | sort > "$CASE_DIR/07_recently_changed.txt"
 info "$(wc -l < "$CASE_DIR/07_recently_changed.txt") recently changed files listed (07_recently_changed.txt)."
-mapfile -t RECENT_BINS < <(awk '{print $NF}' "$CASE_DIR/07_recently_changed.txt" | grep -E '^/usr/(s?bin|local/s?bin)/')
+# Strip the 8 leading fields (mtime, 'ctime', ctime, owner, mode, size) - the path may contain spaces
+mapfile -t RECENT_BINS < <(sed -E 's/^([^ ]+ +){8}//' "$CASE_DIR/07_recently_changed.txt" \
+    | grep -E '^/(usr/)?(s?bin|local/s?bin)/')
 check_unowned HIGH "Recently changed binaries" "${RECENT_BINS[@]}"
 
 # --- Web shells ---
@@ -674,6 +712,7 @@ while IFS=: read -r user _ uid _ _ home _; do
             echo "$f -> $tgt" >> "$CASE_DIR/histories/_symlinks.txt"
             continue
         fi
+        [[ -f $f ]] || continue                          # skip directories, FIFOs, devices
         cp -a "$f" "$CASE_DIR/histories/${user}${n}"
         [[ $uid == 0 && $n == ".bash_history" && ! -s $f ]] && finding LOW "root's .bash_history is empty."
     done
@@ -727,17 +766,7 @@ echo "-------------------------------------------------------"
 grep '^\[' "$FIND_FILE" | head -n 60 | cut -c1-220 | sed 's/^/ /'
 (( ${#FINDINGS[@]} > 60 )) && echo " ... (all findings in $FIND_FILE)"
 (( ${#FINDINGS[@]} == 0 )) && echo " No findings. (If root was compromised, tools may hide things.)"
-echo "-------------------------------------------------------"
-
-ARCHIVE="$OUT_BASE/$CASE_ID.tar.gz"
-if tar -czf "$ARCHIVE" -C "$OUT_BASE" "$CASE_ID" 2>/dev/null; then
-    sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
-    echo " Case folder    : $CASE_DIR"
-    echo " Archive        : $ARCHIVE"
-    echo " SHA-256        : $(cut -d' ' -f1 "$ARCHIVE.sha256")"
-else
-    echo " Case folder    : $CASE_DIR  (archive could not be created)"
-fi
+[[ -n $PERM_NOTE ]] && echo " Note           : $PERM_NOTE"
 echo "======================================================="
 echo " NEXT STEPS"
 echo "  1. Copy the archive OFF this server and verify the SHA-256."
@@ -748,4 +777,21 @@ echo "  3. With HIGH findings: capture memory (e.g. AVML/LiME) and a disk"
 echo "     image before cleaning, and involve your security team."
 echo "  4. Change passwords and keys from a CLEAN machine, not this one."
 echo "  5. A confirmed compromise is safest handled by rebuilding the server."
+echo "======================================================="
+
+# Stop logging: the collection log is now complete and does not change while tar reads it
+exec 1>&3 2>&4
+wait "$TEE_PID" 2>/dev/null
+
+ARCHIVE="$OUT_BASE/$CASE_ID.tar.gz"
+if tar -czf "$ARCHIVE" -C "$OUT_BASE" "$CASE_ID"; then
+    # File name only (no path), so 'sha256sum -c' works after the archive is copied elsewhere
+    ( cd "$OUT_BASE" && sha256sum "$CASE_ID.tar.gz" > "$CASE_ID.tar.gz.sha256" )
+    echo " Case folder    : $CASE_DIR"
+    echo " Archive        : $ARCHIVE"
+    echo " SHA-256        : $(cut -d' ' -f1 "$ARCHIVE.sha256")"
+    echo " Verify copy    : sha256sum -c $CASE_ID.tar.gz.sha256   (in the folder holding both files)"
+else
+    echo " Case folder    : $CASE_DIR  (archive could not be created - see the tar error above)"
+fi
 echo "======================================================="
