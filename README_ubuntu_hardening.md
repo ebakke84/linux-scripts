@@ -103,7 +103,7 @@ Følgende settes (passordinnlogging beholdes):
 - `ClientAlive*` kobler bare fra døde forbindelser, ikke aktive sesjoner som står i ro.
 - Konfigurasjonen testes med `sshd -t` før reload, og effektive verdier verifiseres med `sshd -T` etterpå. Ved syntaksfeil rulles alt tilbake.
 - `AllowGroups` blir ikke satt hvis gruppen ikke finnes eller brukeren som kjører skriptet ikke er medlem, for å unngå utestengelse.
-- Var passordinnlogging **av** fra før (f.eks. cloud-images med `50-cloud-init.conf`), advarer skriptet om at den nå slås på. Dette er bevisst – se *Passord-SSH* under.
+- Var passordinnlogging **av** fra før (f.eks. cloud-images med `50-cloud-init.conf`), opplyser skriptet om at den nå slås på (som info, ikke advarsel). Dette er bevisst – se *Passord-SSH* under.
 
 ### Steg 4 – Brannmur (UFW)
 
@@ -272,7 +272,7 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 - Slutten av loggen kunne komme etter at prompten var tilbake.
 
 **Endret**
-- Advarsel når passordinnlogging var av fra før og nå slås på.
+- Melding når passordinnlogging var av fra før og nå slås på.
 - Loggfilen er nå kun lesbar for root.
 
 ### v3.4

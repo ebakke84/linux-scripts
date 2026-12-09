@@ -189,7 +189,7 @@ fi
 # ---------- Konfigtester ----------
 hdr "Konfigtester"
 if have sshd; then
-  [ -d /run/sshd ] || mkdir -p -m 0755 /run/sshd   # sshd -t krever denne (mangler ved socket-aktivering)
+  [ -d /run/sshd ] || { mkdir -p /run/sshd && chmod 0755 /run/sshd; }   # sshd -t krever denne (mangler ved socket-aktivering)
   check "sshd -t" sshd -t
 fi
 have nginx      && check "nginx -t" nginx -t

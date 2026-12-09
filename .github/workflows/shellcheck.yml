@@ -18,5 +18,5 @@ jobs:
           shellcheck --version
           shellcheck -S error *.sh
 
-      - name: ShellCheck (warnings, informational)
-        run: shellcheck -S warning *.sh || true
+      - name: ShellCheck (warnings also fail the build)
+        run: shellcheck -S warning *.sh

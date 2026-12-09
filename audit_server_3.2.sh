@@ -53,6 +53,9 @@ fi
 umask 077
 set -o pipefail
 shopt -s nullglob
+# Non-interactive: with nullglob an empty glob leaves e.g. 'grep pattern' without
+# file arguments, and it would then wait for input from the terminal
+exec </dev/null
 export LC_ALL=C          # stable sorting and parseable command output
 
 HOST=$(hostname -s 2>/dev/null || hostname)
@@ -317,7 +320,8 @@ fi
 if (( ! FW_ACTIVE )) && have nft; then
     # Native nftables (Debian 12, RHEL 9, Ubuntu 24.04 without ufw): rules or a drop
     # policy in any chain that hooks into input
-    nft_rules=$(nft list ruleset 2>/dev/null)
+    # -s (stateless): no packet/byte counters, so the baseline does not change on every run
+    nft_rules=$(nft -s list ruleset 2>/dev/null)
     nft_in=$(awk '/^[[:space:]]*chain /            { inchain = 1; hook = 0; next }
                   inchain && /hook input/          { hook = 1; if (/policy drop/) n++; next }
                   inchain && /^[[:space:]]*}/      { inchain = 0; hook = 0; next }
@@ -370,7 +374,9 @@ fi
 sub "Periodic scripts (/etc/cron.hourly, daily, weekly, monthly)"
 for d in /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly; do
     [[ -d $d ]] || continue
-    files=$(ls -1 "$d" | grep -v '^\.placeholder$' | xargs)
+    files=""
+    for x in "$d"/*; do files+="${x##*/} "; done      # globs skip dotfiles such as .placeholder
+    files=${files% }
     printf '    %-8s: %s\n' "${d##*/cron.}" "${files:-none}"
     for x in $files; do echo "$d/$x"; done | bl cron_script
 done

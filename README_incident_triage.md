@@ -162,6 +162,7 @@ Loggingen stoppes før arkivet lages, så `00_collection_log.txt` i arkivet er k
 - Kopiering av innhold og historikk kunne henge eller kopiere mapper ved symlenker til FIFO-er, enheter eller mapper.
 - Stier med mellomrom ble kuttet i pakkekontrollen, SUID-, capabilities- og «nylig endret»-listene.
 - PAM-moduler ble sjekket to ganger på merged-`/usr`-systemer.
+- Skriptet kunne henge og vente på tastaturet når `/etc/modprobe.d` manglet eller var tom (tom glob ga `grep` uten filer). Stdin er nå koblet fra.
 
 **Nytt**
 - systemd drop-ins (`*.service.d/*.conf`), også per bruker, samles inn og skannes.

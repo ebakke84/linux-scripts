@@ -188,11 +188,12 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 **Rettet**
 - Tom `/opt` ga linjen `/opt/` i baseline, og senere en falsk `REMOVED /opt/`.
 - Med `-j` forsvant Log4j-funnene fra baseline og ble vist som `REMOVED`. Nå tas forrige resultat med, som for `-f`.
-- Ren nftables (uten ufw/firewalld/iptables-regler) ga falskt «No active host firewall found».
+- Ren nftables (uten ufw/firewalld/iptables-regler) ga falskt «No active host firewall found». Regelsettet leses uten tellere (`nft -s`), så baseline ikke endres ved hver kjøring.
 - Stier med mellomrom ble kuttet i pakkekontrollen (`dpkg --verify` / `rpm -Va`) og i SUID-listen.
 - Filer i `/etc/sudoers.d/` som sudo selv ignorerer (navn med `.` eller som slutter på `~`, f.eks. `.dpkg-old`) ble rapportert som aktive regler.
 - Nøkkellinjer med innledende mellomrom i `authorized_keys` ble vist som opsjoner.
 - Slutten av rapporten kunne komme etter at prompten var tilbake.
+- Stdin er koblet fra, så en tom glob aldri kan få et verktøy til å vente på tastaturet.
 
 **Endret**
 - På RHEL brukes `dnf -C` (bare hurtigbuffer), så skriptet aldri kontakter nettet.

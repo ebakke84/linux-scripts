@@ -74,7 +74,7 @@ Skriptet spør før hvert valg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 |---|---|---|
 | IP-adresse | Gyldig IPv4, ikke nett- eller broadcastadresse. `192.168.1.50/24` kan skrives direkte | Nåværende adresse |
 | Prefiks | 1–32 | Nåværende prefiks, ellers 24 |
-| Gateway | Valgfri. Gyldig IPv4, ikke lik egen IP. Tom = ingen default-rute (sekundært kort). Utenfor subnettet kan den legges inn som `on-link` (f.eks. `/32`-adresser hos skyleverandører) | Nåværende gateway (hvis den passer) |
+| Gateway | Først spørsmål om kortet skal ha default gateway (svar nei for sekundære kort). Deretter gyldig IPv4, ikke lik egen IP. Utenfor subnettet kan den legges inn som `on-link` (f.eks. `/32`-adresser hos skyleverandører) | Nåværende gateway (hvis den passer i det nye subnettet) |
 | DNS-servere | IPv4 eller IPv6, mellomrom- eller kommaseparert. Tomme lister (f.eks. bare `,`) avvises | Nåværende DNS |
 
 Ugyldig input avviser ikke skriptet, du blir bare spurt på nytt.
@@ -220,7 +220,7 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 
 **Statisk IP uten DNS.** Mulig, men da virker vanligvis ikke navneoppslag. Skriptet advarer.
 
-**Sekundære nettverkskort** (backup, lagring, privat LAN) skal normalt ikke ha default gateway. La gateway-feltet stå tomt, så lages ingen default-rute på kortet.
+**Sekundære nettverkskort** (backup, lagring, privat LAN) skal normalt ikke ha default gateway. Svar nei på «Configure a default gateway», så lages ingen default-rute på kortet.
 
 **Gateway-ping feiler.** Noen rutere og brannmurer svarer ikke på ping. Det gir en advarsel, men er ikke nødvendigvis en feil. Sjekk DNS-testen og om du når andre maskiner.
 

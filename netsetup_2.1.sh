@@ -169,9 +169,8 @@ sys.exit(ipaddress.IPv4Address(sys.argv[2]) not in ipaddress.IPv4Interface(sys.a
 PY
 }
 
-# Blank, or a valid IPv4 that is not the host's own address (subnet checked separately)
-valid_gateway_input() {
-    [[ -z $1 ]] && return 0
+# A valid IPv4 that is not the host's own address (subnet checked separately)
+valid_gateway_ip() {
     valid_ipv4 "$1" && [[ $1 != "$IP_ADDR" ]]
 }
 
@@ -517,24 +516,24 @@ if [[ $MODE == "Static" ]]; then
         CIDR="$((10#$CIDR))"
     fi
 
+    # Current gateway is only offered when it fits the new subnet
     GW_DEFAULT=""
-    valid_gateway_input "$CUR_GW" && [[ -n $CUR_GW ]] && GW_DEFAULT="$CUR_GW"
-    echo "     Leave the gateway blank for a secondary NIC (backup/storage/private LAN)"
-    echo "     that must not get a default route."
-    while true; do
-        ask_value GATEWAY "  -> Default gateway (blank = none)" "$GW_DEFAULT" valid_gateway_input
-        GW_ONLINK=0
-        if [[ -z $GATEWAY ]]; then
-            info "No default route will be configured on $IFACE."
-            break
-        fi
-        valid_gateway "$GATEWAY" && break
-        if ask_yes "  -> $GATEWAY is outside $IP_ADDR/$CIDR. Add it as an on-link route (common with /32 cloud addresses)?" n; then
-            GW_ONLINK=1
-            break
-        fi
-        GW_DEFAULT=""
-    done
+    valid_gateway "$CUR_GW" && GW_DEFAULT="$CUR_GW"
+    GATEWAY="" GW_ONLINK=0
+    echo "     A secondary NIC (backup/storage/private LAN) should normally NOT get a default route."
+    if ask_yes "  -> Configure a default gateway on $IFACE?" y; then
+        while true; do
+            ask_value GATEWAY "  -> Default gateway" "$GW_DEFAULT" valid_gateway_ip
+            valid_gateway "$GATEWAY" && break
+            if ask_yes "  -> $GATEWAY is outside $IP_ADDR/$CIDR. Add it as an on-link route (common with /32 cloud addresses)?" n; then
+                GW_ONLINK=1
+                break
+            fi
+            GW_DEFAULT=""
+        done
+    else
+        info "No default route will be configured on $IFACE."
+    fi
 
     if ask_yes "  -> Configure DNS servers? (strongly recommended for static IP)" y; then
         DNS_DEFAULT=""

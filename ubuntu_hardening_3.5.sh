@@ -141,7 +141,7 @@ get_admin_users() {
         getent group "$g" >/dev/null || continue
         members=$(getent group "$g" | cut -d: -f4 | tr ',' ' ')
         gid=$(getent group "$g" | cut -d: -f3)
-        # shellcheck disable=SC2206
+        # shellcheck disable=SC2206,SC2207
         users+=($members $(awk -F: -v gid="$gid" '$4==gid {print $1}' /etc/passwd))
     done
     printf '%s\n' "${users[@]}" | grep -v -e '^root$' -e '^$' | sort -u | xargs
@@ -401,8 +401,8 @@ if (( do_ssh )); then
     ensure_sshd_rundir
     prev_pwauth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print $2}')
     if [[ $prev_pwauth == "no" ]]; then
-        warn "SSH password authentication is currently OFF (key-only, e.g. cloud-init)."
-        warn "This step turns it ON - Fail2Ban, rate limiting and the password policy protect it."
+        info "SSH password authentication is currently OFF (key-only, e.g. cloud-init)."
+        info "This step turns it ON by design - Fail2Ban, rate limiting and the password policy protect it."
     fi
 
     SSHD_MAIN=/etc/ssh/sshd_config
@@ -675,7 +675,7 @@ EOF
     if (( RP == 1 )); then
         for f in /proc/sys/net/ipv4/conf/*/rp_filter; do
             iface=${f%/rp_filter}; iface=${iface##*/}
-            [[ $iface == all || $iface == default ]] && continue
+            [[ $iface == all || $iface == default || $iface == lo ]] && continue
             echo 1 > "$f" 2>/dev/null || warn "Could not set rp_filter=1 on $iface."
         done
         info "Strict rp_filter also applied to existing interfaces."

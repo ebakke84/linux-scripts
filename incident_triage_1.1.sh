@@ -48,6 +48,9 @@ fi
 umask 077
 set -o pipefail
 shopt -s nullglob
+# Non-interactive: with nullglob an empty glob leaves e.g. 'grep pattern' without
+# file arguments, and it would then wait for input from the terminal
+exec </dev/null
 export LC_ALL=C
 
 HOST=$(hostname -s 2>/dev/null || hostname)
@@ -293,7 +296,7 @@ done
 
 # Processes visible in /proc but hidden from ps (rootkit indicator)
 ps_pids=$(ps -eo pid= | tr -d ' ' | sort -u)
-proc_pids=$(ls -1 /proc | grep -E '^[0-9]+$' | sort -u)
+proc_pids=$(for p in /proc/[0-9]*; do echo "${p##*/}"; done | sort -u)
 for pid in $(comm -13 <(echo "$ps_pids") <(echo "$proc_pids")); do
     [[ -d /proc/$pid ]] || continue                      # ended meanwhile
     ps -p "$pid" &>/dev/null && continue                 # started meanwhile
@@ -471,7 +474,8 @@ check_unowned MEDIUM "systemd units in vendor directories" "${VENDOR_UNITS[@]}"
 for f in "${ADMIN_UNITS[@]}" "${VENDOR_UNITS[@]}"; do
     is_recent "$f" && finding MEDIUM "systemd unit changed in the last $DAYS days: $f"
 done
-gens=$(find /etc/systemd/system-generators /usr/local/lib/systemd/system-generators /etc/systemd/user-generators -type f 2>/dev/null | xargs)
+gens=$(find /etc/systemd/system-generators /usr/local/lib/systemd/system-generators /etc/systemd/user-generators -type f -printf '%p ' 2>/dev/null)
+gens=${gens% }
 [[ -n $gens ]] && finding MEDIUM "Custom systemd generators exist (run at every boot): $gens"
 
 # --- SysV init and rc.local ---
@@ -509,8 +513,8 @@ fi
 dump_files 06_pam.txt /etc/pam.d/*
 PAM_MODS=()
 while IFS= read -r f; do PAM_MODS+=("$f"); done < <(find /lib/security /lib64/security /usr/lib/security /usr/lib64/security \
-    /lib/*/security /usr/lib/*/security -maxdepth 1 -type f -name '*.so' 2>/dev/null \
-    | xargs -r -d '\n' readlink -f | sort -u)     # /lib and /usr/lib are the same on merged-/usr
+    /lib/*/security /usr/lib/*/security -maxdepth 1 -type f -name '*.so' -exec readlink -f {} + 2>/dev/null \
+    | sort -u)     # /lib and /usr/lib are the same on merged-/usr
 check_unowned HIGH "PAM modules" "${PAM_MODS[@]}"
 for f in /etc/pam.d/*; do
     is_recent "$f" && finding MEDIUM "PAM config changed in the last $DAYS days: $f"
@@ -529,7 +533,7 @@ if have modinfo; then
 fi
 check_unowned MEDIUM "Loaded kernel modules (DKMS/vendor drivers are also unowned)" "${MOD_FILES[@]}"
 dump_files 06_kernel_modules.txt /etc/modules /etc/modules-load.d/* /etc/modprobe.d/*
-mod_install=$(grep -hE '^[[:space:]]*install[[:space:]]' /etc/modprobe.d/* 2>/dev/null | grep -vE '/bin/(true|false)|/usr/bin/(true|false)')
+mod_install=$(grep -hE '^[[:space:]]*install[[:space:]]' /etc/modprobe.d/* /dev/null 2>/dev/null | grep -vE '/bin/(true|false)|/usr/bin/(true|false)')
 [[ -n $mod_install ]] && finding MEDIUM "modprobe 'install' rules that run commands: $(echo "$mod_install" | head -n 3 | xargs)"
 
 # --- Other hooks: udev, motd, package manager, sudo-free autostart ---
@@ -589,8 +593,9 @@ done
 if have getcap; then
     timeout 1200 find / "${FIND_PRUNE[@]}" -type f -perm /111 -print0 2>/dev/null \
         | xargs -0 -r getcap 2>/dev/null > "$CASE_DIR/07_capabilities.txt"
-    # "path cap=ep" (new getcap) or "path = cap+ep" (old) - the path may contain spaces
-    mapfile -t CAP_FILES < <(sed -E 's/( =)? [^ ]+$//' "$CASE_DIR/07_capabilities.txt")
+    # "path cap_a=ep cap_b+p" (new getcap, one or more clauses) or "path = cap+ep" (old);
+    # the path may contain spaces
+    mapfile -t CAP_FILES < <(sed -E 's/( =)?( [a-z0-9_,]+[-+=][a-z]*)+$//' "$CASE_DIR/07_capabilities.txt")
     check_unowned HIGH "Files with capabilities" "${CAP_FILES[@]}"
 fi
 
