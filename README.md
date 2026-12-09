@@ -24,7 +24,28 @@ netsetup_2.1.sh  →  audit_server_3.2.sh  →  ubuntu_hardening_3.5.sh  →  au
 
 Ved oppgraderinger: `upgrade_check_2.2.sh pre` → `apt upgrade` → `upgrade_check_2.2.sh post` (før og etter reboot).
 
-## Hent et skript på en server
+## Hent alle skriptene
+
+Med git (enklest å holde oppdatert):
+
+```bash
+sudo apt install -y git          # hvis git mangler
+git clone https://github.com/ebakke84/linux-scripts.git
+cd linux-scripts
+chmod +x *.sh
+```
+
+Hent nyeste versjon senere med `git pull` inne i mappen. Skriptene har versjonsnummer i filnavnet, så etter en oppdatering kan det ligge nye filnavn der (se tabellen over).
+
+Uten git (bare `curl` og `tar`):
+
+```bash
+curl -fsSL https://github.com/ebakke84/linux-scripts/archive/refs/heads/main.tar.gz | tar -xz
+cd linux-scripts-main
+chmod +x *.sh
+```
+
+## Hent ett skript på en server
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/ebakke84/linux-scripts/main/ubuntu_hardening_3.5.sh
