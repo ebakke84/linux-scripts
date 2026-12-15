@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  UBUNTU HARDENING SCRIPT v3.4
+#  UBUNTU HARDENING SCRIPT v3.6
 #  Description: Interactive, modular hardening for Ubuntu 20.04, 22.04, 24.04+ LTS
 #
 #  Notes:
@@ -11,9 +11,13 @@
 #   - Keep your current SSH session open until you have verified a new login.
 # ==============================================================================
 
-SCRIPT_VERSION="3.5"
+SCRIPT_VERSION="3.6"
 MANAGED_TAG="# Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
+MANAGED_TAG_APT="// Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 F2B_JAIL="/etc/fail2ban/jail.d/hardening-sshd.conf"
+UU_PERIODIC="/etc/apt/apt.conf.d/20auto-upgrades"
+UU_CONF="/etc/apt/apt.conf.d/52-hardening-unattended-upgrades"
+UU_TIMER_DROPIN="/etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf"
 
 if [[ $EUID -ne 0 ]]; then
     echo "This script must be run as root (sudo)."
@@ -90,6 +94,19 @@ valid_net() {
     else
         [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ || $1 =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]
     fi
+}
+
+# Normalise H:MM / HH:MM to HH:MM; returns 1 if invalid
+normalize_time() {
+    [[ $1 =~ ^([0-9]{1,2}):([0-9]{2})$ ]] || return 1
+    local h=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]}))
+    (( h <= 23 && m <= 59 )) || return 1
+    printf '%02d:%02d' "$h" "$m"
+}
+
+# Value of a scalar apt config option, e.g. apt_value Unattended-Upgrade::Automatic-Reboot
+apt_value() {
+    apt-config dump 2>/dev/null | awk -v k="$1" '$1==k { gsub(/[";]/, "", $2); v=$2 } END { print v }'
 }
 
 ensure_sshd_rundir() {
@@ -178,7 +195,7 @@ fi
 ADMIN_USER="${SUDO_USER:-root}"
 
 declare -A STATUS
-for i in 1 2 3 4 5 6 7; do STATUS[$i]="Skipped"; done
+for i in 1 2 3 4 5 6 7 8; do STATUS[$i]="Skipped"; done
 
 export DEBIAN_FRONTEND=noninteractive
 APT_OPTS=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
@@ -246,27 +263,146 @@ if ask_yes "Execute step 1?" y; then
 fi
 
 # ==============================================================================
-#  STEP 2: SECURITY TOOLS
+#  STEP 2: AUTOMATIC UPDATES (unattended-upgrades)
 # ==============================================================================
-header "STEP 2: Security tools (Fail2Ban, Unattended-Upgrades, UFW)"
-echo "Installs the tools, enables automatic security updates and a strict Fail2Ban SSH jail."
+header "STEP 2: Automatic updates (unattended-upgrades)"
+echo "Daily automatic updates, removal of old kernels, and optional automatic"
+echo "reboot when an update (e.g. a new kernel) requires it."
 if ask_yes "Execute step 2?" y; then
-    if apt_install fail2ban unattended-upgrades ufw; then
-        s2="Installed"
+    if apt_install unattended-upgrades; then
+        # update-notifier-common creates /var/run/reboot-required after kernel updates
+        apt_install update-notifier-common >/dev/null 2>&1 || warn "Could not install update-notifier-common."
 
-        # --- Unattended upgrades ---
-        if apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"'; then
-            ok "Unattended-upgrades already enabled."
-        else
-            backup_file /etc/apt/apt.conf.d/20auto-upgrades
-            cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+        echo "  By default only SECURITY updates are installed automatically."
+        include_updates=0
+        ask_yes "  -> Also install regular bug-fix updates (-updates) automatically?" n && include_updates=1
+
+        echo "  Kernel, libc and systemd updates only take effect after a reboot."
+        auto_reboot=0
+        reboot_time="03:30"
+        if ask_yes "  -> Reboot automatically when an update requires it?" n; then
+            auto_reboot=1
+            read -r -p "  -> Reboot time, HH:MM in server time ($(date +%Z)) [03:30]: " rt_input
+            if [[ -n $rt_input ]]; then
+                if rt=$(normalize_time "$rt_input"); then
+                    reboot_time=$rt
+                else
+                    warn "Invalid time '$rt_input' - using 03:30."
+                fi
+            fi
+        fi
+
+        backup_file "$UU_PERIODIC"
+        backup_file "$UU_CONF"
+        backup_file "$UU_TIMER_DROPIN"
+
+        # --- Schedule (what runs daily) ---
+        cat > "$UU_PERIODIC" <<EOF
+$MANAGED_TAG_APT
 APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::AutocleanInterval "7";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
-            ok "Unattended-upgrades enabled."
+
+        # --- Behaviour (sorts after 50unattended-upgrades, so these values win) ---
+        reboot_bool=false; (( auto_reboot )) && reboot_bool=true
+        cat > "$UU_CONF" <<EOF
+$MANAGED_TAG_APT
+// Security updates are allowed by 50unattended-upgrades (distro default).
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+// Older unused packages are only removed manually (step 8 shows them first)
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Automatic-Reboot "${reboot_bool}";
+// Reboot even if a (possibly forgotten) SSH session is open
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "${reboot_time}";
+Unattended-Upgrade::SyslogEnable "true";
+EOF
+        if (( include_updates )); then
+            cat >> "$UU_CONF" <<'EOF'
+// Also allow regular bug-fix updates
+Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-updates";
+};
+EOF
         fi
-        systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
-        s2+=", auto security updates on"
+
+        # --- Timing: install ~2h before the reboot, so both happen the same night ---
+        if (( auto_reboot )); then
+            h=$((10#${reboot_time%%:*}))
+            install_time=$(printf '%02d:%s' $(( (h + 22) % 24 )) "${reboot_time##*:}")
+            mkdir -p "$(dirname "$UU_TIMER_DROPIN")"
+            cat > "$UU_TIMER_DROPIN" <<EOF
+$MANAGED_TAG
+# Install updates about 2 hours before the automatic reboot (${reboot_time})
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* ${install_time}
+RandomizedDelaySec=60m
+EOF
+            info "Updates install daily at ${install_time} (+0-60 min), reboot (if needed) at ${reboot_time}."
+        else
+            rm -f "$UU_TIMER_DROPIN"
+            install_time="Ubuntu default (06:00-07:00)"
+        fi
+        systemctl daemon-reload
+
+        # --- Enable timers ---
+        systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1
+        systemctl restart apt-daily-upgrade.timer >/dev/null 2>&1
+        systemctl enable --now unattended-upgrades.service >/dev/null 2>&1 || true
+
+        # --- Verify ---
+        uu_ok=1
+        if [[ $(apt_value APT::Periodic::Unattended-Upgrade) != "1" ]]; then
+            warn "APT::Periodic::Unattended-Upgrade is not 1 - overridden by another file in /etc/apt/apt.conf.d/."
+            uu_ok=0
+        fi
+        if [[ $(apt_value Unattended-Upgrade::Automatic-Reboot) != "$reboot_bool" ]]; then
+            warn "Automatic-Reboot is not '$reboot_bool' - overridden by another file in /etc/apt/apt.conf.d/."
+            uu_ok=0
+        fi
+        for t in apt-daily.timer apt-daily-upgrade.timer; do
+            if ! systemctl is-active --quiet "$t"; then
+                warn "$t is not active."
+                uu_ok=0
+            fi
+        done
+
+        info "Testing configuration (unattended-upgrade --dry-run, can take up to a minute)..."
+        if dry=$(timeout 300 unattended-upgrade --dry-run --debug 2>&1); then
+            origins=$(grep -m1 'Allowed origins' <<<"$dry" | sed 's/^.*Allowed origins are: //')
+            ok "Dry run OK. Allowed origins: ${origins:-see log}"
+        else
+            warn "Dry run failed - run 'sudo unattended-upgrade --dry-run --debug' for details."
+            uu_ok=0
+        fi
+
+        s2="security"
+        (( include_updates )) && s2+=" + updates"
+        if (( auto_reboot )); then s2+=", auto reboot ${reboot_time}"; else s2+=", no auto reboot"; fi
+        if (( uu_ok )); then
+            ok "Automatic updates configured and verified."
+            STATUS[2]="Completed ($s2)"
+        else
+            STATUS[2]="Configured with WARNINGS ($s2)"
+        fi
+    else
+        warn "Could not install unattended-upgrades."
+        STATUS[2]="FAILED (package installation)"
+    fi
+fi
+
+# ==============================================================================
+#  STEP 3: SECURITY TOOLS (Fail2Ban & UFW)
+# ==============================================================================
+header "STEP 3: Security tools (Fail2Ban & UFW)"
+echo "Installs Fail2Ban and UFW and sets up a strict Fail2Ban SSH jail."
+if ask_yes "Execute step 3?" y; then
+    if apt_install fail2ban ufw; then
+        s3="Installed"
 
         # --- Fail2Ban SSH jail ---
         F2B_PORTS=$(get_ssh_ports | tr ' ' ',')
@@ -291,7 +427,6 @@ EOF
             f2b_backend=$'backend            = systemd\njournalmatch       = _SYSTEMD_UNIT=ssh.service + _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session'
         fi
 
-
         backup_file "$F2B_JAIL"
         cat > "$F2B_JAIL" <<EOF
 $MANAGED_TAG
@@ -314,29 +449,29 @@ EOF
             sleep 2
             if fail2ban-client status sshd >/dev/null 2>&1; then
                 ok "Fail2Ban sshd jail active (3 attempts / 10 min, ban 1h, escalating to 1 week)."
-                s2+=", Fail2Ban sshd jail active"
+                s3+=", Fail2Ban sshd jail active"
             else
                 warn "Fail2Ban started but the sshd jail is not running - check 'fail2ban-client status'."
-                s2+=", Fail2Ban jail NOT running"
+                s3+=", Fail2Ban jail NOT running"
             fi
         else
             warn "Fail2Ban configuration test failed - reverting jail file."
             fail2ban-client -t 2>&1 | tail -n 5
             restore_file "$F2B_JAIL" || rm -f "$F2B_JAIL"
             systemctl enable --now fail2ban >/dev/null 2>&1 || true
-            s2+=", Fail2Ban jail FAILED (reverted)"
+            s3+=", Fail2Ban jail FAILED (reverted)"
         fi
-        STATUS[2]="$s2"
+        STATUS[3]="$s3"
     else
         warn "Package installation failed."
-        STATUS[2]="FAILED (package installation)"
+        STATUS[3]="FAILED (package installation)"
     fi
 fi
 
 # ==============================================================================
-#  STEP 3: SSH CONFIGURATION (password authentication kept)
+#  STEP 4: SSH CONFIGURATION (password authentication kept)
 # ==============================================================================
-header "STEP 3: SSH configuration (password authentication is kept)"
+header "STEP 4: SSH configuration (password authentication is kept)"
 echo "Disables root login, limits login attempts/time and drops dead sessions."
 
 do_ssh=0
@@ -353,10 +488,10 @@ else
     done
     if [[ -z $pw_users ]]; then
         warn "None of the admin users has a usable password - you may lock yourself out."
-        ask_yes "Execute step 3 anyway?" n && do_ssh=1
+        ask_yes "Execute step 4 anyway?" n && do_ssh=1
     else
         ok "Admin users with password: $pw_users"
-        ask_yes "Execute step 3?" y && do_ssh=1
+        ask_yes "Execute step 4?" y && do_ssh=1
     fi
 fi
 
@@ -458,14 +593,14 @@ if (( do_ssh )); then
                 fi
             done
             if (( mismatch )); then
-                STATUS[3]="Applied with WARNINGS (some settings overridden)"
+                STATUS[4]="Applied with WARNINGS (some settings overridden)"
             else
                 ok "All SSH settings verified with 'sshd -T'."
-                STATUS[3]="Completed (root login off, limits set, password auth kept)"
+                STATUS[4]="Completed (root login off, limits set, password auth kept)"
             fi
             (( IN_SSH )) && warn "Test a NEW SSH login in another terminal before closing this one!"
         else
-            STATUS[3]="Config written, but SSH reload FAILED"
+            STATUS[4]="Config written, but SSH reload FAILED"
         fi
     else
         warn "SSH configuration test failed - rolling back."
@@ -475,14 +610,14 @@ if (( do_ssh )); then
         else
             restore_file "$SSHD_MAIN"
         fi
-        STATUS[3]="FAILED (syntax error, rolled back)"
+        STATUS[4]="FAILED (syntax error, rolled back)"
     fi
 fi
 
 # ==============================================================================
-#  STEP 4: FIREWALL (UFW)
+#  STEP 5: FIREWALL (UFW)
 # ==============================================================================
-header "STEP 4: Firewall (UFW)"
+header "STEP 5: Firewall (UFW)"
 if ask_yes "Configure UFW firewall?" y; then
     if ! command -v ufw &>/dev/null; then
         info "UFW is not installed - installing..."
@@ -580,28 +715,28 @@ if ask_yes "Configure UFW firewall?" y; then
                 ok "UFW enabled."
                 ufw status verbose
                 if (( ${#opened[@]} )); then
-                    STATUS[4]="Completed (open: $(IFS=', '; echo "${opened[*]}"))"
+                    STATUS[5]="Completed (open: $(IFS=', '; echo "${opened[*]}"))"
                 else
-                    STATUS[4]="Completed (no incoming ports open)"
+                    STATUS[5]="Completed (no incoming ports open)"
                 fi
             else
                 warn "UFW could not be enabled - restore from $BACKUP_DIR/etc-ufw if needed."
-                STATUS[4]="FAILED (UFW not enabled)"
+                STATUS[5]="FAILED (UFW not enabled)"
             fi
         else
-            STATUS[4]="Kept existing firewall rules"
+            STATUS[5]="Kept existing firewall rules"
         fi
     else
-        STATUS[4]="FAILED (UFW not available)"
+        STATUS[5]="FAILED (UFW not available)"
     fi
 fi
 
 # ==============================================================================
-#  STEP 5: SYSCTL (Kernel/network hardening) + CORE DUMPS
+#  STEP 6: SYSCTL (Kernel/network hardening) + CORE DUMPS
 # ==============================================================================
-header "STEP 5: Kernel & network hardening (sysctl) + core dumps"
+header "STEP 6: Kernel & network hardening (sysctl) + core dumps"
 echo "Hardens the network stack, restricts kernel info for normal users and disables core dumps."
-if ask_yes "Execute step 5?" y; then
+if ask_yes "Execute step 6?" y; then
     if [[ $(sysctl -n net.ipv4.ip_forward 2>/dev/null) == "1" ]]; then
         warn "IP forwarding is enabled (router/VPN/containers?). Strict rp_filter is NOT recommended."
     fi
@@ -663,11 +798,11 @@ EOF
     sysctl_rc=$?
     if (( sysctl_rc == 0 )) && [[ -z $sysctl_err ]]; then
         ok "Sysctl settings applied."
-        s5="Completed (network/kernel hardened, rp_filter=$RP)"
+        s6="Completed (network/kernel hardened, rp_filter=$RP)"
     else
         warn "Some sysctl settings could not be applied:"
         [[ -n $sysctl_err ]] && echo "$sysctl_err"
-        s5="Applied with WARNINGS"
+        s6="Applied with WARNINGS"
     fi
 
     # The kernel uses max(all, <interface>) for rp_filter. Existing interfaces
@@ -691,16 +826,16 @@ EOF
         printf '%s\n[Coredump]\nStorage=none\nProcessSizeMax=0\n' "$MANAGED_TAG" > /etc/systemd/coredump.conf.d/99-hardening.conf
     fi
     ok "Core dumps disabled."
-    STATUS[5]="$s5, core dumps off"
+    STATUS[6]="$s6, core dumps off"
 fi
 
 # ==============================================================================
-#  STEP 6: PASSWORD POLICY
+#  STEP 7: PASSWORD POLICY
 # ==============================================================================
-header "STEP 6: Password policy (important when SSH uses passwords)"
+header "STEP 7: Password policy (important when SSH uses passwords)"
 echo "Min. 14 characters, 3 character classes, dictionary & username checks."
 echo "Applies to NEW passwords; existing passwords are not checked."
-if ask_yes "Execute step 6?" y; then
+if ask_yes "Execute step 7?" y; then
     if apt_install libpam-pwquality; then
         mkdir -p /etc/security/pwquality.conf.d
         PWQ_FILE=/etc/security/pwquality.conf.d/99-hardening.conf
@@ -716,10 +851,10 @@ enforce_for_root
 EOF
         if grep -q pam_pwquality /etc/pam.d/common-password; then
             ok "Password policy active."
-            s6="Completed (min 14 chars, 3 classes)"
+            s7="Completed (min 14 chars, 3 classes)"
         else
             warn "pam_pwquality is not in /etc/pam.d/common-password - run 'pam-auth-update'."
-            s6="Policy written, PAM NOT active"
+            s7="Policy written, PAM NOT active"
         fi
 
         # Accounts with empty passwords
@@ -728,7 +863,7 @@ EOF
             warn "Accounts with EMPTY passwords: $empty_pw"
             if ask_yes "  -> Lock these accounts?" y; then
                 for u in $empty_pw; do passwd -l "$u" >/dev/null && ok "Locked $u"; done
-                s6+=", empty-password accounts locked"
+                s7+=", empty-password accounts locked"
             fi
         else
             ok "No accounts with empty passwords."
@@ -737,32 +872,32 @@ EOF
         info "Accounts that can log in with a password (review this list):"
         awk -F: '$2 !~ /^[!*]/ && $2 != "" {print "      - " $1}' /etc/shadow
         if [[ $(passwd -S root 2>/dev/null | awk '{print $2}') == "P" ]]; then
-            info "root has a password (console only - SSH root login is blocked if step 3 was run)."
+            info "root has a password (console only - SSH root login is blocked if step 4 was run)."
         fi
-        STATUS[6]="$s6"
+        STATUS[7]="$s7"
     else
         warn "Could not install libpam-pwquality."
-        STATUS[6]="FAILED (package installation)"
+        STATUS[7]="FAILED (package installation)"
     fi
 fi
 
 # ==============================================================================
-#  STEP 7: CLEANUP
+#  STEP 8: CLEANUP
 # ==============================================================================
-header "STEP 7: Cleanup (apt autoremove)"
+header "STEP 8: Cleanup (apt autoremove)"
 to_remove=$(apt-get -s autoremove 2>/dev/null | awk '/^Remv/ {print $2}' | xargs)
 if [[ -z $to_remove ]]; then
     ok "No unused packages to remove."
-    STATUS[7]="Nothing to remove"
+    STATUS[8]="Nothing to remove"
 else
     echo "The following packages would be removed:"
     for p in $to_remove; do echo "      - $p"; done
     if ask_yes "Remove these packages?" n; then
         if apt-get "${APT_OPTS[@]}" autoremove; then
-            STATUS[7]="Completed ($(wc -w <<<"$to_remove") packages removed)"
+            STATUS[8]="Completed ($(wc -w <<<"$to_remove") packages removed)"
         else
             warn "autoremove failed."
-            STATUS[7]="FAILED"
+            STATUS[8]="FAILED"
         fi
     fi
 fi
@@ -770,8 +905,8 @@ fi
 # ==============================================================================
 #  SUMMARY
 # ==============================================================================
-LABELS=("" "System Updates  " "Security Tools  " "SSH Config      " "UFW Firewall    "
-        "Sysctl/Coredump " "Password Policy " "Cleanup         ")
+LABELS=("" "System Updates  " "Auto Updates    " "Security Tools  " "SSH Config      "
+        "UFW Firewall    " "Sysctl/Coredump " "Password Policy " "Cleanup         ")
 
 if command -v aa-status &>/dev/null && aa-status --enabled 2>/dev/null; then
     APPARMOR="Enabled"
@@ -785,7 +920,7 @@ echo "       EXECUTION SUMMARY - UBUNTU HARDENING v${SCRIPT_VERSION}"
 echo "======================================================="
 echo " Target OS          : ${OS_ID^} $UBUNTU_VER"
 echo "-------------------------------------------------------"
-for i in 1 2 3 4 5 6 7; do
+for i in 1 2 3 4 5 6 7 8; do
     echo " [$i] ${LABELS[$i]}: ${STATUS[$i]}"
 done
 echo "-------------------------------------------------------"
@@ -799,6 +934,25 @@ fi
 echo " Warnings           : $WARN_COUNT (search the log for '[!]')"
 echo " Backups            : $BACKUP_DIR"
 echo " Log file           : $LOG_FILE"
+if [[ -f $UU_CONF ]]; then
+    uu_reboot=$(apt_value Unattended-Upgrade::Automatic-Reboot)
+    uu_time=$(apt_value Unattended-Upgrade::Automatic-Reboot-Time)
+    uu_next=$(systemctl show apt-daily-upgrade.timer -p NextElapseUSecRealtime --value 2>/dev/null)
+    echo "-------------------------------------------------------"
+    echo " AUTOMATIC UPDATES"
+    echo "-------------------------------------------------------"
+    echo " Settings           : $UU_CONF"
+    echo " Schedule           : $UU_PERIODIC"
+    [[ -f $UU_TIMER_DROPIN ]] && echo " Install time       : $UU_TIMER_DROPIN"
+    if [[ $uu_reboot == "true" ]]; then
+        echo " Auto reboot        : Yes, at ${uu_time:-?} when required"
+    else
+        echo " Auto reboot        : No - reboot manually when 'Reboot: REQUIRED' shows"
+    fi
+    echo " Next install run   : ${uu_next:-unknown}"
+    echo " Log                : /var/log/unattended-upgrades/unattended-upgrades.log"
+    echo " Test               : sudo unattended-upgrade --dry-run --debug"
+fi
 if [[ -f $F2B_JAIL ]]; then
     F2B_IGNORE=$(awk -F= '/^ignoreip/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' "$F2B_JAIL")
     echo "-------------------------------------------------------"

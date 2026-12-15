@@ -1,4 +1,4 @@
-# Ubuntu Hardening Script v3.5
+# Ubuntu Hardening Script v3.6
 
 Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
 
@@ -26,8 +26,8 @@ Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-serv
 ## Rask start
 
 ```bash
-chmod +x ubuntu_hardening_3.5.sh
-sudo ./ubuntu_hardening_3.5.sh
+chmod +x ubuntu_hardening_3.6.sh
+sudo ./ubuntu_hardening_3.6.sh
 ```
 
 Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
@@ -36,12 +36,13 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 
 ## Før du kjører
 
-- [ ] **Test på en testserver først.** Spesielt steg 4 (brannmur).
+- [ ] **Test på en testserver først.** Spesielt steg 5 (brannmur).
 - [ ] **Ha minst én sudo-bruker med passord.** Root-innlogging over SSH blir slått av.
 - [ ] **Hold SSH-sesjonen åpen** til du har testet en ny innlogging fra et annet vindu.
 - [ ] **Kjenn til konsoll-tilgang** (KVM, iLO/iDRAC, hypervisor-konsoll eller cloud-konsoll) i tilfelle du låser deg ute.
 - [ ] **Vit hvilke porter serveren trenger** utover SSH (web, applikasjoner, overvåking osv.).
 - [ ] **Noter IP-adressene/nettene** dere administrerer fra (kontor, VPN, overvåking, backup). De kan hviteliste i Fail2Ban og brukes til å begrense SSH i UFW.
+- [ ] **Bestem om serveren tåler automatisk reboot**, og i så fall når (steg 2).
 
 ---
 
@@ -50,12 +51,13 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 | Steg | Navn | Standard | Kort beskrivelse |
 |---|---|---|---|
 | 1 | Oppdateringer og tidssynk | Ja | `apt full-upgrade` og sikrer at tidssynkronisering kjører |
-| 2 | Sikkerhetsverktøy | Ja | Fail2Ban, unattended-upgrades og UFW |
-| 3 | SSH | Ja | Root-innlogging av, begrensede forsøk og tidsavbrudd |
-| 4 | Brannmur (UFW) | Ja | Deny incoming, rate-limitet SSH, valgfrie porter |
-| 5 | Sysctl og core dumps | Ja | Nettverks- og kjerneherding, core dumps av |
-| 6 | Passordpolicy | Ja | Minimum 14 tegn, 3 tegnklasser, sjekk av kontoer |
-| 7 | Opprydding | Nei | Viser pakker som kan fjernes før `autoremove` |
+| 2 | Automatiske oppdateringer | Ja | unattended-upgrades med valgfri automatisk reboot |
+| 3 | Sikkerhetsverktøy | Ja | Fail2Ban og UFW |
+| 4 | SSH | Ja | Root-innlogging av, begrensede forsøk og tidsavbrudd |
+| 5 | Brannmur (UFW) | Ja | Deny incoming, rate-limitet SSH, valgfrie porter |
+| 6 | Sysctl og core dumps | Ja | Nettverks- og kjerneherding, core dumps av |
+| 7 | Passordpolicy | Ja | Minimum 14 tegn, 3 tegnklasser, sjekk av kontoer |
+| 8 | Opprydding | Nei | Viser pakker som kan fjernes før `autoremove` |
 
 ### Steg 1 – Oppdateringer og tidssynk
 
@@ -63,10 +65,38 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 - Hvis tidssynk allerede kjører (chrony, systemd-timesyncd, ntpsec eller ntp), endres ingenting. Ellers aktiveres chrony hvis det er installert, eventuelt systemd-timesyncd.
 - Oppsummeringen viser om reboot kreves.
 
-### Steg 2 – Sikkerhetsverktøy
+### Steg 2 – Automatiske oppdateringer
 
-- Installerer `fail2ban`, `unattended-upgrades` og `ufw`. Er steg 1 hoppet over, kjøres `apt-get update` én gang før første installasjon.
-- Aktiverer automatiske sikkerhetsoppdateringer hvis det ikke allerede er på.
+Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `/var/run/reboot-required` etter kjerneoppdateringer. Skriptet stiller to spørsmål:
+
+| Spørsmål | Standard | Effekt |
+|---|---|---|
+| Også vanlige feilrettinger (`-updates`)? | Nei | Nei = kun sikkerhetsoppdateringer. Ja = også `-updates`, som gir flere endringer uten tilsyn |
+| Automatisk reboot når det kreves? | Nei | Ja = reboot på valgt tidspunkt (standard `03:30`, serverens lokale tid) |
+
+**Hva som settes:**
+
+| Innstilling | Verdi | Hvorfor |
+|---|---|---|
+| Oppdatere pakkelister, laste ned og installere | Daglig | Selve automatikken (`20auto-upgrades`) |
+| `AutocleanInterval` | 7 dager | Rydder nedlastede pakker |
+| `Remove-Unused-Kernel-Packages` | true | Gamle kjerner fyller ikke opp `/boot` |
+| `Remove-New-Unused-Dependencies` | true | Fjerner avhengigheter som ble overflødige ved oppdateringen |
+| `Remove-Unused-Dependencies` | **false** | Eldre ubrukte pakker fjernes bare manuelt (steg 8) |
+| `Automatic-Reboot` | ditt valg | Reboot når `/var/run/reboot-required` finnes |
+| `Automatic-Reboot-WithUsers` | true | Hindrer at en glemt SSH-sesjon blokkerer rebooten |
+| `Automatic-Reboot-Time` | ditt valg | Tidspunkt for reboot |
+
+**Tidspunkt:** Ubuntu installerer normalt oppdateringer mellom 06:00 og 07:00. Velger du automatisk reboot, flytter skriptet installasjonen til **ca. 2 timer før reboot** (+0–60 min tilfeldig forsinkelse). Da skjer både oppdatering og reboot samme natt, og ikke i arbeidstiden. Eksempel: reboot 03:30 gir installasjon 01:30–02:30.
+
+**Verifisering:**
+- Skriptet sjekker med `apt-config dump` at verdiene faktisk gjelder og ikke overstyres av andre filer.
+- Det sjekker at `apt-daily.timer` og `apt-daily-upgrade.timer` kjører.
+- Til slutt kjøres `unattended-upgrade --dry-run`, som viser hvilke kilder som er tillatt.
+
+### Steg 3 – Sikkerhetsverktøy
+
+- Installerer `fail2ban` og `ufw`. Er steg 1 hoppet over, kjøres `apt-get update` én gang før første installasjon.
 - Oppretter en egen Fail2Ban-jail for SSH i `/etc/fail2ban/jail.d/hardening-sshd.conf`:
 
 | Innstilling | Verdi | Betydning |
@@ -82,7 +112,7 @@ SSH-porten hentes automatisk fra sshd. Konfigurasjonen testes med `fail2ban-clie
 
 > **Tips:** Legg IP-adressene til overvåking, backup og andre systemer som logger inn via SSH i `ignoreip`. Ellers kan en feilkonfigurert tjeneste stenge seg selv ute.
 
-### Steg 3 – SSH
+### Steg 4 – SSH
 
 Følgende settes (passordinnlogging beholdes):
 
@@ -105,7 +135,7 @@ Følgende settes (passordinnlogging beholdes):
 - `AllowGroups` blir ikke satt hvis gruppen ikke finnes eller brukeren som kjører skriptet ikke er medlem, for å unngå utestengelse.
 - Var passordinnlogging **av** fra før (f.eks. cloud-images med `50-cloud-init.conf`), opplyser skriptet om at den nå slås på (som info, ikke advarsel). Dette er bevisst – se *Passord-SSH* under.
 
-### Steg 4 – Brannmur (UFW)
+### Steg 5 – Brannmur (UFW)
 
 - Alle valg samles inn **før** brannmuren endres. Ugyldig input avbryter derfor aldri midt i konfigurasjonen.
 - Standard: deny incoming, allow outgoing.
@@ -116,7 +146,7 @@ Følgende settes (passordinnlogging beholdes):
 - Hvis du er koblet til via SSH og velger å ikke åpne SSH, må du skrive `YES` for å bekrefte.
 - Eksisterende regler vises, og du må bekrefte før de nullstilles.
 
-### Steg 5 – Sysctl og core dumps
+### Steg 6 – Sysctl og core dumps
 
 Skrives til `/etc/sysctl.d/99-hardening.conf`:
 
@@ -130,7 +160,7 @@ Skrives til `/etc/sysctl.d/99-hardening.conf`:
 | Kjerneinfo | `kptr_restrict = 2`, `dmesg_restrict = 1`, `unprivileged_bpf_disabled = 1` |
 | Core dumps | `fs.suid_dumpable = 0`, hard limit 0 og systemd-coredump av |
 
-### Steg 6 – Passordpolicy
+### Steg 7 – Passordpolicy
 
 - Installerer `libpam-pwquality` med:
   - minimum 14 tegn
@@ -142,7 +172,7 @@ Skrives til `/etc/sysctl.d/99-hardening.conf`:
 - Viser kontoer med tomme passord og tilbyr å låse dem.
 - Lister alle kontoer som kan logge inn med passord, til gjennomgang.
 
-### Steg 7 – Opprydding
+### Steg 8 – Opprydding
 
 Viser hvilke pakker `apt autoremove` vil fjerne og spør før noe slettes. Standardsvaret er nei.
 
@@ -158,6 +188,21 @@ Til slutt viser skriptet:
 - om reboot kreves
 - antall advarsler
 - hvor backup og logg ligger
+
+Hvis automatiske oppdateringer er satt opp, vises en egen seksjon:
+
+```
+-------------------------------------------------------
+ AUTOMATIC UPDATES
+-------------------------------------------------------
+ Settings           : /etc/apt/apt.conf.d/52-hardening-unattended-upgrades
+ Schedule           : /etc/apt/apt.conf.d/20auto-upgrades
+ Install time       : /etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf
+ Auto reboot        : Yes, at 03:30 when required
+ Next install run   : Wed 2026-12-16 01:47:12 CET
+ Log                : /var/log/unattended-upgrades/unattended-upgrades.log
+ Test               : sudo unattended-upgrade --dry-run --debug
+```
 
 Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det du trenger hvis utestengelser rammer legitime brukere eller tjenester:
 
@@ -181,18 +226,20 @@ Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det d
 
 | Fil | Steg |
 |---|---|
-| `/etc/apt/apt.conf.d/20auto-upgrades` | 2 (kun hvis auto-oppdateringer ikke var på) |
-| `/etc/fail2ban/jail.d/hardening-sshd.conf` | 2 |
-| `/etc/ssh/sshd_config.d/00-hardening.conf` *eller* blokk i `/etc/ssh/sshd_config` | 3 |
-| `/etc/ufw/*` | 4 |
-| `/etc/sysctl.d/99-hardening.conf` | 5 |
-| `/etc/security/limits.d/99-hardening.conf` | 5 |
-| `/etc/systemd/coredump.conf.d/99-hardening.conf` | 5 (kun hvis systemd-coredump er installert) |
-| `/etc/security/pwquality.conf.d/99-hardening.conf` | 6 |
+| `/etc/apt/apt.conf.d/20auto-upgrades` | 2 |
+| `/etc/apt/apt.conf.d/52-hardening-unattended-upgrades` | 2 |
+| `/etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf` | 2 (kun ved automatisk reboot) |
+| `/etc/fail2ban/jail.d/hardening-sshd.conf` | 3 |
+| `/etc/ssh/sshd_config.d/00-hardening.conf` *eller* blokk i `/etc/ssh/sshd_config` | 4 |
+| `/etc/ufw/*` | 5 |
+| `/etc/sysctl.d/99-hardening.conf` | 6 |
+| `/etc/security/limits.d/99-hardening.conf` | 6 |
+| `/etc/systemd/coredump.conf.d/99-hardening.conf` | 6 (kun hvis systemd-coredump er installert) |
+| `/etc/security/pwquality.conf.d/99-hardening.conf` | 7 |
 | `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer (kun root, `600`) |
 | `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `# Managed by Ubuntu Hardening Script v3.5`. Skriptet endrer **ikke** `/etc/fstab`.
+Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.6`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
 
 ---
 
@@ -202,6 +249,15 @@ Hver kjøring lager en egen backupmappe, `/root/hardening-backup-ÅÅÅÅMMDD_TT
 
 ```bash
 B=/root/hardening-backup-20261111_060000   # bytt til riktig mappe
+
+# Automatiske oppdateringer
+sudo rm -f /etc/apt/apt.conf.d/52-hardening-unattended-upgrades
+sudo rm -f /etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf
+sudo cp -a $B/etc/apt/apt.conf.d/20auto-upgrades /etc/apt/apt.conf.d/ 2>/dev/null
+sudo systemctl daemon-reload && sudo systemctl restart apt-daily-upgrade.timer
+
+# Avbryte en planlagt reboot (f.eks. i natt)
+sudo shutdown -c
 
 # SSH (drop-in)
 sudo rm /etc/ssh/sshd_config.d/00-hardening.conf
@@ -224,6 +280,12 @@ Merk at noen sysctl-verdier beholder sin nåværende verdi til neste reboot, sel
 ---
 
 ## Viktige merknader
+
+**Automatisk reboot.** Gir kort nedetid om natten når en oppdatering krever det, typisk etter kjerneoppdateringer noen ganger i måneden. Slå det kun på for servere som tåler det og starter tjenestene sine selv. For klynger eller servere med lastbalanserer: gi nodene **ulike** reboot-tidspunkt, slik at ikke alle går ned samtidig. Uten automatisk reboot må dere selv følge med på `/var/run/reboot-required`.
+
+**Tjenester restartes automatisk.** På Ubuntu 22.04+ restarter `needrestart` berørte tjenester (f.eks. nginx, apache, php-fpm) etter oppdateringer, også uten reboot. Det gir et lite avbrudd i oppdateringsvinduet.
+
+**`-updates`.** Gir flere og større endringer uten tilsyn enn bare sikkerhetsoppdateringer. Vanligvis trygt på Ubuntu LTS, men vurder kun sikkerhetsoppdateringer på kritiske servere.
 
 **Docker omgår UFW.** Porter publisert med `-p` åpnes via Dockers egne iptables-regler, uavhengig av UFW. Bind containere til `127.0.0.1` eller bruk `DOCKER-USER`-kjeden. Skriptet advarer hvis Docker er installert.
 
@@ -252,14 +314,32 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 | Låst ute av SSH | Logg inn via konsoll, sjekk `ufw status` og `fail2ban-client status sshd`, og rull tilbake SSH-config fra backup |
 | Bruker eller tjeneste er utestengt | `sudo fail2ban-client set sshd unbanip <IP>`, og legg IP-en i `ignoreip` i `/etc/fail2ban/jail.d/hardening-sshd.conf` |
 | Mange utestengelser samtidig | `sudo fail2ban-client unban --all` og sjekk `/var/log/fail2ban.log` for årsak |
+| Oppdateringer installeres ikke | `systemctl list-timers 'apt-daily*'`, `apt-config dump \| grep -i unattended` og `/var/log/unattended-upgrades/unattended-upgrades.log` |
+| Serveren rebooter ikke etter kjerneoppdatering | Sjekk `apt-config dump \| grep Automatic-Reboot`, at `/var/run/reboot-required` finnes, og loggen over |
+| Uventet reboot | `last -x reboot` og `/var/log/unattended-upgrades/unattended-upgrades.log` |
 | SSH-innstilling har ikke effekt | `sudo sshd -T \| grep -i <innstilling>` – en annen fil i `sshd_config.d/` kan overstyre |
 | Fail2Ban-jail kjører ikke | `sudo fail2ban-client -t` og `sudo journalctl -u fail2ban` |
-| Nettverksproblemer etter steg 5 | Sett `rp_filter = 2` i `/etc/sysctl.d/99-hardening.conf` og kjør `sudo sysctl --system` |
+| Nettverksproblemer etter steg 6 | Sett `rp_filter = 2` i `/etc/sysctl.d/99-hardening.conf` og kjør `sudo sysctl --system` |
 | Se hva som skjedde | `/var/log/ubuntu-hardening.log` – søk etter `[!]` for advarsler |
 
 ---
 
 ## Endringslogg
+
+### v3.6
+
+**Rettede feil**
+- Automatiske oppdateringer ble bare delvis satt opp: `20auto-upgrades` ble kun skrevet hvis den manglet, uten automatisk reboot, fjerning av gamle kjerner eller kontroll av timerne.
+
+**Nytt**
+- Eget steg 2 for automatiske oppdateringer, med valgfri automatisk reboot og valgfri `-updates`.
+- Oppdateringer installeres ca. 2 timer før reboot-tidspunktet, slik at begge skjer samme natt.
+- Gamle kjerner fjernes automatisk.
+- Verifisering med `apt-config dump`, timer-sjekk og `unattended-upgrade --dry-run`.
+- Egen seksjon for automatiske oppdateringer i oppsummeringen.
+
+**Endret**
+- Stegene er nummerert på nytt (8 steg). Fail2Ban og UFW installeres nå i steg 3.
 
 ### v3.5
 
@@ -302,7 +382,7 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 - Rate-limitet SSH og valgfri kildebegrensning i UFW.
 - Flere sysctl-innstillinger (IPv6, send_redirects, kjerneinfo).
 - Core dumps er slått av.
-- Passordpolicy (steg 6).
+- Passordpolicy.
 - Opprydding viser pakkene før sletting.
 - Oppsummeringen viser AppArmor-status, Docker-advarsel, behov for reboot og antall advarsler.
 - Oppsummeringen viser hvor Fail2Ban-filen ligger, gjeldende whitelist og kommandoer for å oppheve utestengelser.
