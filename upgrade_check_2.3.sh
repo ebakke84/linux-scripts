@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# upgrade_check 2.2 – fanger opp hva en apt-/release-oppgradering har påvirket
+# upgrade_check 2.3 – fanger opp hva en apt-/release-oppgradering har påvirket
 #
-# Bruk:  sudo ./upgrade_check_2.2.sh pre  [URL ...]   # før apt upgrade
-#        sudo ./upgrade_check_2.2.sh post [URL ...]   # etter upgrade – og igjen etter reboot
+# Bruk:  sudo ./upgrade_check_2.3.sh pre  [URL ...]              # før apt upgrade (skrivebeskyttet)
+#        sudo ./upgrade_check_2.3.sh post [URL ...]              # etter upgrade og etter reboot (skrivebeskyttet)
+#        sudo ./upgrade_check_2.3.sh upgrade      [-y] [URL ...] # pre → apt upgrade → post
+#        sudo ./upgrade_check_2.3.sh full-upgrade [-y] [URL ...] # pre → apt full-upgrade → post
 #
 # URL-er (valgfritt) helsesjekkes med curl. Faste URL-er kan legges én per linje i
 # $STATE_DIR/urls (linjer som starter med # ignoreres).
@@ -11,14 +13,129 @@
 set -uo pipefail
 export LC_ALL=C   # stabil sortering for comm/join og forutsigbar (engelsk) verktøy-output
 
-SCRIPT_VERSION=2.2
+SCRIPT_VERSION=2.3
 STATE_DIR=${UPGRADE_STATE_DIR:-/var/lib/upgrade-check}
 
+usage() {
+  cat >&2 <<EOF
+Bruk:
+  sudo $0 pre  [URL ...]              # øyeblikksbilde før oppgradering (endrer ingenting)
+  sudo $0 post [URL ...]              # sammenlign med pre etter oppgradering/reboot (endrer ingenting)
+  sudo $0 upgrade      [-y] [URL ...] # kjør pre → apt-get update && upgrade → post
+  sudo $0 full-upgrade [-y] [URL ...] # kjør pre → apt-get update && full-upgrade → post
+
+Valg for upgrade/full-upgrade:
+  -y, --yes   Ingen bekreftelsesspørsmål (stoppes fortsatt hvis pre finner FEIL)
+EOF
+}
+
 MODE=${1:-}
-case $MODE in pre|post) shift ;; *) echo "Bruk: $0 pre|post [URL ...]" >&2; exit 64 ;; esac
+case $MODE in
+  -h|--help) usage; exit 0 ;;
+  pre|post|upgrade|full-upgrade) shift ;;
+  *) usage; exit 64 ;;
+esac
 [ "$(id -u)" -eq 0 ] || { echo "Må kjøres som root (sudo)." >&2; exit 64; }
 
 mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+
+# ---------- Automatisert modus: pre → apt upgrade/full-upgrade → post ----------
+if [ "$MODE" = upgrade ] || [ "$MODE" = full-upgrade ]; then
+  ASSUME_YES=0
+  URLS=()
+  while (( $# )); do
+    case $1 in
+      -y|--yes) ASSUME_YES=1 ;;
+      -h|--help) usage; exit 0 ;;
+      --) shift; URLS+=("$@"); break ;;
+      -*) echo "Ukjent valg: $1" >&2; usage; exit 64 ;;
+      *) URLS+=("$1") ;;
+    esac
+    shift
+  done
+
+  if [ -t 1 ]; then R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; else R='' Y='' B='' N=''; fi
+  UPG_LOG=$STATE_DIR/$MODE-$(date +%Y%m%d-%H%M%S).log
+
+  printf '\n%s== 1/3: Oppdaterer pakkelister (apt-get update) ==%s\n' "$B" "$N"
+  if ! apt-get update; then
+    printf '  %sFEIL%s  apt-get update feilet – avbryter før oppgradering.\n' "$R" "$N" >&2
+    exit 2
+  fi
+
+  printf '\n%s== 2/3: Kjører pre-sjekk ==%s\n' "$B" "$N"
+  "$0" pre "${URLS[@]}"
+  pre_rc=$?
+  if (( pre_rc == 2 )); then
+    printf '\n  %sFEIL%s  Pre-sjekken fant feil – avbryter oppgraderingen. Rett feilene først.\n' "$R" "$N" >&2
+    exit 2
+  fi
+
+  if ! sim=$(apt-get -s "$MODE" 2>&1); then
+    printf '\n  %sFEIL%s  Simulering (apt-get -s %s) feilet – avbryter:\n%s\n' "$R" "$N" "$MODE" "$sim" >&2
+    exit 2
+  fi
+  n_inst=$(grep -c '^Inst ' <<<"$sim")
+  n_remv=$(grep -c '^Remv ' <<<"$sim")
+  if (( n_inst == 0 && n_remv == 0 )); then
+    printf '\n  Ingen pakker å oppgradere (%s) – avslutter uten endringer.\n' "$MODE"
+    exit "$pre_rc"
+  fi
+
+  printf '\n%s== Planlagt oppgradering (apt-get %s) ==%s\n' "$B" "$MODE" "$N"
+  printf '  Pakker som oppgraderes/installeres : %d\n' "$n_inst"
+  printf '  Pakker som fjernes                 : %d\n' "$n_remv"
+  if (( n_remv > 0 )); then
+    printf '  %sWARN%s  Følgende pakker vil bli fjernet:\n' "$Y" "$N"
+    awk '/^Remv /{print "        - "$2}' <<<"$sim"
+  fi
+  if (( pre_rc == 1 )); then
+    printf '  %sWARN%s  Pre-sjekken ga advarsler (se over) – vurder å rydde opp før oppgradering.\n' "$Y" "$N"
+  fi
+
+  if (( ! ASSUME_YES )); then
+    if [ ! -t 0 ]; then
+      echo "Ingen interaktiv terminal – bruk -y/--yes for uovervåket kjøring." >&2
+      exit 64
+    fi
+    if (( pre_rc != 0 || n_remv > 0 )); then
+      def=n; hint="[y/N]"
+    else
+      def=y; hint="[Y/n]"
+    fi
+    read -r -p "  Fortsett med 'apt-get $MODE'? $hint: " ans
+    ans=${ans:-$def}
+    if [[ ! ${ans,,} =~ ^(y|yes|j|ja)$ ]]; then
+      echo "  Avbrutt – ingen pakker ble endret."
+      exit 0
+    fi
+  fi
+
+  printf '\n%s== 3/3: Kjører apt-get %s (logg: %s) ==%s\n' "$B" "$MODE" "$UPG_LOG" "$N"
+  DEBIAN_FRONTEND=noninteractive apt-get -y \
+    -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold \
+    "$MODE" 2>&1 | tee "$UPG_LOG"
+  apt_rc=${PIPESTATUS[0]}
+  if (( apt_rc != 0 )); then
+    printf '\n  %sFEIL%s  apt-get %s feilet (exit %d) – kjører post-sjekk for å kartlegge tilstanden.\n' "$R" "$N" "$MODE" "$apt_rc" >&2
+  fi
+
+  "$0" post "${URLS[@]}"
+  post_rc=$?
+
+  running=$(uname -r)
+  newest=$(ls -1 /boot/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -n1)
+  if [ -f /var/run/reboot-required ] || { [ -n "$newest" ] && [ "$newest" != "$running" ]; }; then
+    printf '\n  %sTIPS%s  Reboot kreves. Etter omstart, kjør:\n        sudo %s post%s\n' \
+      "$Y" "$N" "$0" "${URLS[*]:+ ${URLS[*]}}"
+  fi
+
+  (( apt_rc != 0 || post_rc == 2 )) && exit 2
+  (( post_rc == 1 )) && exit 1
+  exit 0
+fi
+
 PRE=$STATE_DIR/pre
 S=$STATE_DIR/$MODE
 
@@ -138,7 +255,7 @@ while read -r mnt pct ipct avail; do
   msg="$mnt: $pct brukt, inoder $ipct, ${a} MB ledig"
   if   (( p >= 90 || i >= 90 )); then fail "$msg"
   elif (( p >= 80 || i >= 80 )); then warn "$msg"
-  elif [ "$mnt" = /boot ] && (( a < 200 )); then warn "$msg – lite plass til ny kjerne/initramfs"
+  elif [ "$mnt" = /boot ] && (( a < 350 )); then warn "$msg – lite plass til ny kjerne/initramfs"
   else ok "$msg"; fi
 done < <(df --output=target,pcent,ipcent,avail -BM / /boot /var /tmp 2>/dev/null | tail -n +2 | sort -u)
 
@@ -376,6 +493,12 @@ if is_post && [ -f "$PRE/conffile-leftovers" ]; then
   fi
 else
   info "$(wc -l < "$S/conffiles-modified") lokalt endrede conffiles, $(wc -l < "$S/conffile-leftovers") gamle .dpkg-/.ucf-filer"
+fi
+if [ -f /etc/sysctl.conf ] && grep -qEv '^[[:space:]]*(#|;|$)' /etc/sysctl.conf 2>/dev/null; then
+  warn "/etc/sysctl.conf har aktive innstillinger – nyere procps (Debian 13+) ignorerer filen; flytt dem til /etc/sysctl.d/"
+fi
+if [ -f /etc/sysctl.conf.dpkg-bak ]; then
+  warn "/etc/sysctl.conf.dpkg-bak finnes – flytt eventuelle egne innstillinger derfra til /etc/sysctl.d/"
 fi
 
 # ---------- HTTP-helsesjekk ----------

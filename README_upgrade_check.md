@@ -1,6 +1,8 @@
-# Upgrade Check Script v2.2
+# Upgrade Check Script v2.3
 
-Skript som tar et **øyeblikksbilde av serveren før og etter en oppgradering** (`apt upgrade`, `apt full-upgrade` eller `do-release-upgrade`) og viser hva som har endret seg eller sluttet å virke: tjenester, porter, konfigtester, moduler, pakker, konfigfiler og mer. Skriptet endrer ingenting på systemet og kontakter ikke nettet (unntak: valgfrie HTTP-sjekker mot URL-er du selv oppgir).
+Skript som tar et **øyeblikksbilde av serveren før og etter en oppgradering** (`apt upgrade`, `apt full-upgrade` eller `do-release-upgrade`) og viser hva som har endret seg eller sluttet å virke: tjenester, porter, konfigtester, moduler, pakker, konfigfiler og mer.
+
+Skriptet støtter både **manuell, skrivebeskyttet bruk** (`pre` / `post`) og **automatisert oppgradering** (`upgrade` / `full-upgrade`) som kjører `apt-get update` → `pre` → `apt-get upgrade`/`full-upgrade` → `post` i én kommando. `pre` og `post` endrer fortsatt ingenting på systemet og kontakter ikke nettet (unntak: valgfrie HTTP-sjekker mot URL-er du selv oppgir).
 
 **Støttede systemer:** Ubuntu og Debian (systemd)
 
@@ -15,6 +17,7 @@ Skript som tar et **øyeblikksbilde av serveren før og etter en oppgradering** 
 - [Resultatet](#resultatet)
 - [Typiske funn og hva du gjør](#typiske-funn-og-hva-du-gjør)
 - [Begrensninger](#begrensninger)
+- [Endringer fra v2.2](#endringer-fra-v22)
 - [Endringer fra v2.1](#endringer-fra-v21)
 - [Endringer fra v2.0](#endringer-fra-v20)
 - [Endringer fra v1](#endringer-fra-v1)
@@ -23,29 +26,60 @@ Skript som tar et **øyeblikksbilde av serveren før og etter en oppgradering** 
 
 ## Rask start
 
+**Automatisert (anbefalt for vanlig patching):**
+
 ```bash
-sudo ./upgrade_check_2.2.sh pre  https://localhost/          # før oppgradering
-sudo apt update && sudo apt upgrade
-sudo ./upgrade_check_2.2.sh post https://localhost/          # rett etter
+sudo ./upgrade_check_2.3.sh upgrade      https://localhost/    # pre → apt upgrade → post
+sudo ./upgrade_check_2.3.sh full-upgrade https://localhost/    # pre → apt full-upgrade → post
+sudo ./upgrade_check_2.3.sh upgrade -y   https://localhost/    # uten bekreftelsesspørsmål
+```
+
+Krever oppgraderingen omstart, rebooter du og kjører `post` én gang til etterpå:
+
+```bash
 sudo reboot
-sudo ./upgrade_check_2.2.sh post https://localhost/          # etter reboot
+sudo ./upgrade_check_2.3.sh post https://localhost/
+```
+
+**Manuell / skrivebeskyttet (f.eks. ved `do-release-upgrade` eller når du vil kjøre apt selv):**
+
+```bash
+sudo ./upgrade_check_2.3.sh pre  https://localhost/          # før oppgradering
+sudo apt update && sudo apt upgrade
+sudo ./upgrade_check_2.3.sh post https://localhost/          # rett etter
+sudo reboot
+sudo ./upgrade_check_2.3.sh post https://localhost/          # etter reboot
 ```
 
 | Argument | Betydning |
 |---|---|
-| `pre` / `post` | Modus. `post` kan kjøres så mange ganger du vil, `pre` er baseline |
+| `pre` / `post` | Skrivebeskyttet modus. `post` kan kjøres så mange ganger du vil, `pre` er baseline |
+| `upgrade` / `full-upgrade` | Automatisert flyt: `apt-get update` → `pre` → bekreftelse → `apt-get upgrade`/`full-upgrade` → `post` |
+| `-y` / `--yes` | Kun for `upgrade`/`full-upgrade`: hopp over bekreftelsesspørsmål (stoppes fortsatt hvis `pre` finner `FEIL`) |
 | `URL ...` | Valgfritt. Helsesjekkes med `curl` (selvsignerte sertifikater godtas) |
+| `-h` / `--help` | Vis hjelp |
 
 | Miljøvariabel / fil | Betydning |
 |---|---|
 | `UPGRADE_STATE_DIR` | Hvor tilstand og logger lagres (standard `/var/lib/upgrade-check`) |
 | `$UPGRADE_STATE_DIR/urls` | Faste URL-er, én per linje (`#` = kommentar). Mellomrom og Windows-linjeskift fjernes |
 
-Kjøretid er normalt noen sekunder.
+Kjøretid for `pre`/`post` er normalt noen sekunder.
 
 ---
 
 ## Arbeidsflyt
+
+### Automatisert (`upgrade` / `full-upgrade`)
+
+1. Kjører `apt-get update`. Feiler den, avbrytes alt før noen endringer gjøres.
+2. Kjører `pre` (med eventuelle URL-er). **Finner `pre` noen `FEIL` (exit-kode 2), stoppes oppgraderingen automatisk** – også med `-y`.
+3. Simulerer `apt-get -s upgrade`/`full-upgrade`. Er 0 pakker endret, avsluttes det uten å gjøre noe. Ellers vises antall pakker som oppgraderes og en liste over eventuelle pakker som vil bli fjernet.
+4. Spør om bekreftelse (standard `N` hvis `pre` ga advarsler eller pakker skal fjernes, ellers `Y`). Uten interaktiv terminal kreves `-y`/`--yes`.
+5. Kjører `DEBIAN_FRONTEND=noninteractive apt-get -y --force-confdef --force-confold <modus>`, slik at eksisterende konfigurasjonsfiler beholdes (nye standardfiler legges som `.dpkg-dist` og fanges opp i `post`). Full apt-output lagres til `upgrade-<tid>.log` / `full-upgrade-<tid>.log`.
+6. Kjører `post` automatisk (også hvis `apt-get` feilet, for å kartlegge tilstanden) og minner deg på å kjøre `post` igjen etter reboot hvis omstart kreves.
+
+### Manuell (`pre` / `post`)
 
 1. **`pre`** – kjør før oppgraderingen. Rett opp eventuelle FEIL først, ellers blander du gamle og nye problemer. Står det allerede at reboot kreves, ta den før du oppgraderer.
 2. **Oppgrader.**
@@ -61,7 +95,7 @@ Kjøres `pre` på nytt, blir forrige baseline flyttet til `pre.<tidspunkt>`, ikk
 | Område | Begge moduser | Kun `post` (sammenligning med `pre`) |
 |---|---|---|
 | Pakker | `dpkg --audit`, `apt-get check`, halvinstallerte pakker, holdte pakker, alder på apt-lister | Fjernede/nye pakker (holdte pakker regnes med), antall versjonsendringer, holdt tilbake / faset, autoremove |
-| Disk | Plass og inoder på `/`, `/boot`, `/var`, `/tmp` (80 % WARN, 90 % FEIL, `/boot` < 200 MB WARN) | |
+| Disk | Plass og inoder på `/`, `/boot`, `/var`, `/tmp` (80 % WARN, 90 % FEIL, `/boot` < 350 MB WARN) | |
 | Kjerne | Kjørende kjerne mot nyeste i `/boot`, `reboot-required` | |
 | Tjenester | Feilende units | Tjenester som kjørte før men ikke nå, endrede enabled-tjenester, *nye* feilende units |
 | Porter | Lyttende TCP-porter med prosess | Porter som har forsvunnet |
@@ -69,7 +103,7 @@ Kjøres `pre` på nytt, blir forrige baseline flyttet til `pre.<tidspunkt>`, ikk
 | Komponenter | | PHP-versjoner, PHP CLI- og FPM-moduler per versjon, Apache-moduler, sites-enabled (nginx/Apache), PostgreSQL-clustere, Docker-containere, UFW-regler, iptables-backend |
 | Java | Standard-Java (`java -version`), oppstartsfiler med JVM-stier som ikke finnes, Java-prosesser som kjører en utskiftet JVM | Endret standard-Java, fjernede JVM-er, Java-applikasjoner som har stoppet, sertifikater borte fra Java-truststoren, nye deaktiverte TLS-/sertifikatalgoritmer, Tomcat-webapper og overgangen 9 → 10, Java-feil i journalen |
 | Monteringer | Alle fstab-monteringer (ikke `noauto`) er montert | |
-| Konfigfiler | Antall lokalt endrede conffiles og gamle `.dpkg-*`/`.ucf-*` | Nye `.dpkg-dist`/`.ucf-dist`, lokale endringer som er overskrevet |
+| Konfigfiler | Antall lokalt endrede conffiles, gamle `.dpkg-*`/`.ucf-*`, aktive linjer i `/etc/sysctl.conf` eller `/etc/sysctl.conf.dpkg-bak` (avviklet på Debian 13/Ubuntu 25.04+) | Nye `.dpkg-dist`/`.ucf-dist`, lokale endringer som er overskrevet |
 | HTTP | Statuskode per URL | Viser også statuskode fra `pre`. 4xx er FEIL hvis URL-en svarte 2xx/3xx i `pre`, ellers WARN |
 | Biblioteker | | Prosesser med gamle biblioteker (`needrestart`, ellers `/proc/*/maps`) |
 | Journal | | Feil (prio err+) og AppArmor-avvisninger siden boot – eller siden `pre` hvis `post` kjøres før reboot |
@@ -89,12 +123,12 @@ Konfigtester og komponenter hoppes over automatisk hvis programmet ikke er insta
 
 | Exit-kode | Betydning |
 |---|---|
-| 0 | Ingen advarsler eller feil |
+| 0 | Ingen advarsler eller feil (eller avbrutt av brukeren før `apt-get`) |
 | 1 | Advarsler |
-| 2 | Feil |
-| 64 | Feil bruk (feil argument eller ikke root) |
+| 2 | Feil (i `pre`, `apt-get` eller `post`) |
+| 64 | Feil bruk (feil argument, ikke root, eller ikke-interaktiv `upgrade` uten `-y`) |
 
-Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.2.sh post || mail ...`.
+Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.3.sh post || mail ...` eller `upgrade_check_2.3.sh upgrade -y || mail ...`.
 
 ---
 
@@ -108,6 +142,7 @@ Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.2.s
 │   └── package-changes.txt        ← alle pakkeendringer: pakke gammel ny
 ├── urls                           ← valgfri liste med faste URL-er
 ├── pre-<tid>.log
+├── upgrade-<tid>.log              ← apt-output ved automatisert oppgradering
 └── post-<tid>.log                 ← loggfiler uten fargekoder
 ```
 
@@ -144,11 +179,18 @@ Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.2.s
 - **Fjernede pakker** er ofte tilsiktet ved release-oppgradering. Listen viser hva som skjedde, ikke at noe er galt.
 - **Journalfeil** vises som INFO, siden mange servere har noen ufarlige feilmeldinger ved oppstart. Se gjennom dem uansett.
 - **JVM-stier i oppstartsfiler:** utkommenterte linjer (`#` eller `;`) teller ikke, så eksempler som `#JAVA_HOME=...` i `/etc/default/tomcat9` gir ikke falsk FEIL.
-- **Java:** truststore-sjekken leser `/etc/ssl/certs/java/cacerts` med standardpassordet `changeit` og krever `keytool`. Algoritmesjekken ser bare på standard-JVM-en; JVM-er som følger med applikasjoner (f.eks. i `/opt`) oppdateres ikke av apt og sjekkes av `audit_server_3.2.sh`.
+- **Java:** truststore-sjekken leser `/etc/ssl/certs/java/cacerts` med standardpassordet `changeit` og krever `keytool`. Algoritmesjekken ser bare på standard-JVM-en; JVM-er som følger med applikasjoner (f.eks. i `/opt`) oppdateres ikke av apt og sjekkes av `audit_server_3.3.sh`.
 - **Uten systemd** (containere, WSL uten systemd) blir tjenestesjekkene tomme.
 - Skriptet oppretter `/run/sshd` hvis den mangler (kreves av `sshd -t` ved socket-aktivering). Den ligger i minnet og påvirker ikke disken.
 
 ---
+
+## Endringer fra v2.2
+
+- Nye automatiserte moduser: `upgrade` og `full-upgrade` (med valgfritt `-y`/`--yes`) som kjører `apt-get update` → `pre` → simulering og bekreftelse → `apt-get upgrade`/`full-upgrade` (beholder eksisterende konfigfiler) → `post`. Stopper automatisk før oppgradering hvis `pre` finner `FEIL`. `pre` og `post` er fortsatt helt skrivebeskyttet.
+- Lagt til `-h` / `--help`.
+- Varsel for `/boot` hevet fra 200 MB til 350 MB ledig plass (moderne initramfs/kjerner er større).
+- Varsel når `/etc/sysctl.conf` inneholder aktive innstillinger eller `/etc/sysctl.conf.dpkg-bak` finnes (avviklet på Debian 13 og Ubuntu 25.04+, bør flyttes til `/etc/sysctl.d/*.conf`).
 
 ## Endringer fra v2.1
 

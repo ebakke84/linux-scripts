@@ -2,27 +2,27 @@
 
 Skript som forenkler oppsett, sikkerhet og vedlikehold av Linux-servere, hovedsakelig Ubuntu (og Debian / RHEL-familien der det er nevnt).
 
-Alle skriptene kjøres som root (`sudo`), logger det de gjør og tar backup før de endrer noe. Audit-, triage- og upgrade-skriptene er skrivebeskyttede og endrer ingenting på serveren.
+Alle skriptene kjøres som root (`sudo`), logger det de gjør og tar backup før de endrer noe. Audit- og triage-skriptene (samt `upgrade_check` i `pre`/`post`-modus) er skrivebeskyttede og endrer ingenting på serveren.
 
 ## Skript
 
 | Skript | Hva det gjør | Endrer systemet | Systemer | Dokumentasjon |
 |---|---|---|---|---|
-| [`netsetup_2.1.sh`](netsetup_2.1.sh) | Hostname og nettverk (netplan) på nyinstallert server, med automatisk tilbakerulling | Ja | Ubuntu 20.04+ | [README](README_netsetup.md) |
-| [`ubuntu_hardening_3.6.sh`](ubuntu_hardening_3.6.sh) | Grunnleggende herding: oppdateringer, automatiske oppdateringer med valgfri reboot, Fail2Ban, SSH, UFW, sysctl, passordpolicy | Ja | Ubuntu 20.04+ | [README](README_ubuntu_hardening.md) |
-| [`audit_server_3.2.sh`](audit_server_3.2.sh) | Kartlegging av tilgang, tjenester, pakker, Java/Log4j m.m., med endringer siden forrige kjøring | Nei | Ubuntu/Debian, RHEL-familien | [README](README_audit_server.md) |
-| [`upgrade_check_2.2.sh`](upgrade_check_2.2.sh) | Før/etter-sjekk av `apt upgrade` og release-oppgradering | Nei | Ubuntu/Debian | [README](README_upgrade_check.md) |
-| [`incident_triage_1.1.sh`](incident_triage_1.1.sh) | Bevissikring og triage ved mistanke om innbrudd | Nei | Ubuntu/Debian, RHEL-familien | [README](README_incident_triage.md) |
+| [`netsetup_2.1.sh`](netsetup_2.1.sh) | Hostname og nettverk (netplan) på nyinstallert server, med automatisk tilbakerulling | Ja | Ubuntu 20.04–26.04 LTS | [README](README_netsetup.md) |
+| [`ubuntu_hardening_3.7.sh`](ubuntu_hardening_3.7.sh) | Grunnleggende herding: oppdateringer, automatiske oppdateringer med valgfri reboot, Fail2Ban, SSH, UFW, sysctl, passordpolicy | Ja | Ubuntu 20.04–26.04 LTS | [README](README_ubuntu_hardening.md) |
+| [`audit_server_3.3.sh`](audit_server_3.3.sh) | Kartlegging av tilgang, tjenester, pakker, Java/Log4j m.m., med endringer siden forrige kjøring | Nei | Ubuntu/Debian, RHEL-familien | [README](README_audit_server.md) |
+| [`upgrade_check_2.3.sh`](upgrade_check_2.3.sh) | Før/etter-sjekk (og valgfri automatisert `pre` → `apt upgrade` → `post`) ved oppgraderinger | Kun ved `upgrade`/`full-upgrade` | Ubuntu/Debian | [README](README_upgrade_check.md) |
+| [`incident_triage_1.2.sh`](incident_triage_1.2.sh) | Bevissikring og triage ved mistanke om innbrudd | Nei | Ubuntu/Debian, RHEL-familien | [README](README_incident_triage.md) |
 
 HAProxy-konfiguratoren ligger i eget repo: [HA-Proxy-generator](https://github.com/ebakke84/HA-Proxy-generator).
 
 ## Anbefalt rekkefølge for en ny server
 
 ```
-netsetup_2.1.sh  →  audit_server_3.2.sh  →  ubuntu_hardening_3.6.sh  →  audit_server_3.2.sh
+netsetup_2.1.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
 ```
 
-Ved oppgraderinger: `upgrade_check_2.2.sh pre` → `apt upgrade` → `upgrade_check_2.2.sh post` (før og etter reboot).
+Ved oppgraderinger: `upgrade_check_2.3.sh upgrade` (kjører `pre` → `apt upgrade` → `post` automatisk), eller manuelt `upgrade_check_2.3.sh pre` → `apt upgrade` → `upgrade_check_2.3.sh post` (og igjen etter reboot).
 
 ## Hent alle skriptene
 
@@ -48,14 +48,14 @@ chmod +x *.sh
 ## Hent ett skript på en server
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/ebakke84/linux-scripts/main/ubuntu_hardening_3.6.sh
-chmod +x ubuntu_hardening_3.6.sh
-sudo ./ubuntu_hardening_3.6.sh
+curl -fsSLO https://raw.githubusercontent.com/ebakke84/linux-scripts/main/ubuntu_hardening_3.7.sh
+chmod +x ubuntu_hardening_3.7.sh
+sudo ./ubuntu_hardening_3.7.sh
 ```
 
 Les gjennom skriptet før du kjører det, og test på en testserver først.
 
-Alle skriptene sjekkes automatisk med `bash -n` og [ShellCheck](https://www.shellcheck.net/) ved hver push (GitHub Actions).
+Alle skriptene sjekkes automatisk med `bash -n`, [ShellCheck](https://www.shellcheck.net/) og røyketest på Ubuntu 24.04 og 26.04 ved hver push (GitHub Actions).
 
 ## Ansvarsfraskrivelse
 

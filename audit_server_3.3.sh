@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  SERVER AUDIT SCRIPT v3.1
+#  SERVER AUDIT SCRIPT v3.3
 #  Description: Read-only inventory of a Linux server (Debian/Ubuntu and the
 #               RHEL family: RHEL, Rocky, Alma, CentOS Stream).
 #               Access, SSH, network, firewall, Fail2Ban, scheduled jobs,
@@ -17,7 +17,7 @@
 #   - Output: /var/log/server-audit/   (change with -o DIR)
 # ==============================================================================
 
-SCRIPT_VERSION="3.2"
+SCRIPT_VERSION="3.3"
 OUT_DIR="/var/log/server-audit"
 DO_DIFF=1
 DO_VERIFY=1
@@ -198,19 +198,39 @@ for g in sudo wheel admin; do
     for m in $members; do echo "$g:$m"; done | bl admin_group
 done
 
-sub "Active sudoers rules (/etc/sudoers, /etc/sudoers.d/)"
+sub "Active sudoers rules (/etc/sudoers, /etc/sudoers-rs, /etc/sudoers.d/)"
 # sudo skips files in sudoers.d whose name contains '.' or ends in '~' (e.g. .dpkg-old)
-sudo_files=(/etc/sudoers)
+# sudo-rs (default on Ubuntu 26.04+) reads /etc/sudoers-rs before /etc/sudoers if present
+sudo_files=()
+[[ -f /etc/sudoers-rs ]] && sudo_files+=(/etc/sudoers-rs)
+[[ -f /etc/sudoers ]] && sudo_files+=(/etc/sudoers)
 for f in /etc/sudoers.d/*; do
+    [[ -f $f ]] || continue
     b=${f##*/}
     [[ $b == *.* || $b == *~ ]] && continue
     sudo_files+=("$f")
 done
-sudo_rules=$(grep -HvE '^[[:space:]]*(#|$|Defaults|@include)' "${sudo_files[@]}" 2>/dev/null)
+sudo_rules=""
+(( ${#sudo_files[@]} )) && sudo_rules=$(grep -HvE '^[[:space:]]*(#|$|Defaults|@include)' "${sudo_files[@]}" 2>/dev/null)
 if [[ -n $sudo_rules ]]; then
     echo "$sudo_rules" | indent
     echo "$sudo_rules" | bl sudoers
     grep -q 'NOPASSWD' <<<"$sudo_rules" && finding "sudo rules with NOPASSWD exist - review section 2."
+else
+    echo "    none"
+fi
+
+sub "Custom Polkit rules (/etc/polkit-1/rules.d/, localauthority)"
+polkit_files=(/etc/polkit-1/rules.d/*.rules /etc/polkit-1/localauthority/*/*.pkla)
+if (( ${#polkit_files[@]} )); then
+    for f in "${polkit_files[@]}"; do
+        [[ -f $f ]] || continue
+        echo "    $f"
+        echo "$f" | bl polkit_rule
+    done
+    if grep -qE 'Result\.YES|ResultAny[[:space:]]*=[[:space:]]*yes' "${polkit_files[@]}" 2>/dev/null; then
+        finding "Custom Polkit rule grants passwordless access (Result.YES) - review /etc/polkit-1/."
+    fi
 else
     echo "    none"
 fi
@@ -231,7 +251,7 @@ if [[ -z $SSHD_T ]]; then
     info "Could not read the effective sshd configuration ('sshd -T')."
 else
     sub "Effective sshd settings (sshd -T - what sshd actually uses)"
-    keys='port|listenaddress|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|challengeresponseauthentication|pubkeyauthentication|permitemptypasswords|maxauthtries|logingracetime|maxstartups|x11forwarding|allowtcpforwarding|allowusers|allowgroups|denyusers|denygroups|authorizedkeysfile|authorizedkeyscommand|clientaliveinterval|clientalivecountmax|usepam'
+    keys='port|listenaddress|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|challengeresponseauthentication|pubkeyauthentication|permitemptypasswords|maxauthtries|logingracetime|maxstartups|persourcepenalties|persourcepenaltyexemptlist|x11forwarding|allowtcpforwarding|allowusers|allowgroups|denyusers|denygroups|authorizedkeysfile|authorizedkeyscommand|clientaliveinterval|clientalivecountmax|usepam'
     grep -E "^($keys) " <<<"$SSHD_T" | sort | indent
     grep -E "^($keys) " <<<"$SSHD_T" | sort | bl sshd
     [[ $(sshv permitrootlogin) == "yes" ]] && finding "SSH: PermitRootLogin is 'yes'."
@@ -253,23 +273,31 @@ while IFS=: read -r user _ _ _ _ home _; do
     [[ -n $home && -d $home ]] || continue
     for pat in $AKF; do
         [[ $pat == "none" ]] && continue
-        f=${pat//%%/$'\x01'}; f=${f//%h/$home}; f=${f//%u/$user}; f=${f//$'\x01'/%}
-        [[ $f == /* ]] || f="$home/$f"
-        [[ -f $f && $seen_files != *" $f "* ]] || continue
-        seen_files+="$f "
-        perm=$(stat -c '%a' "$f")
-        owner=$(stat -c '%U' "$f")
-        echo "    $user: $f  (owner $owner, mode $perm, modified $(date -r "$f" '+%F %T'))"
-        (( 8#$perm & 8#022 )) && finding "SSH: $f is writable by group/others (mode $perm)."
-        [[ $owner != "$user" && $owner != "root" ]] && finding "SSH: $f is owned by '$owner', not '$user'."
-        while read -r bits fp rest; do
-            echo "      - $fp  $bits bit  $rest"
-            echo "$user $fp $rest" | bl ssh_key
-            key_count=$((key_count + 1))
-        done < <(ssh-keygen -lf "$f" 2>/dev/null)
-        opts=$(grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(ssh-|ecdsa-|sk-)' \
-               | sed -E 's/[[:space:]]+(ssh-|ecdsa-|sk-).*//')
-        [[ -n $opts ]] && echo "$opts" | sed 's/^/        options: /'
+        p=${pat//%%/$'\x01'}; p=${p//%h/$home}; p=${p//%u/$user}; p=${p//$'\x01'/%}
+        [[ $p == /* ]] || p="$home/$p"
+        # OpenSSH 10.0+ supports glob patterns in AuthorizedKeysFile
+        if [[ $p == *[*?\[]* ]]; then
+            mapfile -t ak_matches < <(compgen -G "$p")
+        else
+            ak_matches=("$p")
+        fi
+        for f in "${ak_matches[@]}"; do
+            [[ -f $f && $seen_files != *" $f "* ]] || continue
+            seen_files+="$f "
+            perm=$(stat -c '%a' "$f")
+            owner=$(stat -c '%U' "$f")
+            echo "    $user: $f  (owner $owner, mode $perm, modified $(date -r "$f" '+%F %T'))"
+            (( 8#$perm & 8#022 )) && finding "SSH: $f is writable by group/others (mode $perm)."
+            [[ $owner != "$user" && $owner != "root" ]] && finding "SSH: $f is owned by '$owner', not '$user'."
+            while read -r bits fp rest; do
+                echo "      - $fp  $bits bit  $rest"
+                echo "$user $fp $rest" | bl ssh_key
+                key_count=$((key_count + 1))
+            done < <(ssh-keygen -lf "$f" 2>/dev/null)
+            opts=$(grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(ssh-|ecdsa-|sk-)' \
+                   | sed -E 's/[[:space:]]+(ssh-|ecdsa-|sk-).*//')
+            [[ -n $opts ]] && echo "$opts" | sed 's/^/        options: /'
+        done
     done
 done < <(getent passwd)
 (( key_count == 0 )) && echo "    No authorized keys found."
@@ -789,6 +817,28 @@ echo "    Automatic updates : $AUTO_UPD"
 ntp=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)
 echo "    Time synchronized : ${ntp:-unknown}"
 [[ $ntp == "no" ]] && finding "System clock is not synchronized (log timestamps may be wrong)."
+
+if systemctl is-active --quiet auditd 2>/dev/null; then
+    auditd_st="running"
+elif have auditctl; then
+    auditd_st="installed, not running"
+else
+    auditd_st="not installed"
+fi
+echo "    auditd            : $auditd_st"
+echo "$auditd_st" | bl auditd
+
+if have pro; then
+    # Reads only the local apt cache and Pro state (no network calls)
+    pro_sec=$(timeout 30 pro security-status 2>/dev/null \
+        | grep -E 'This machine (is|is NOT)|packages from|receiving security|esm-(infra|apps).*enabled')
+    if [[ -n $pro_sec ]]; then
+        echo "    Ubuntu Pro / ESM  :"
+        sed 's/^/      /' <<<"$pro_sec"
+        grep -q 'NOT receiving security patches' <<<"$pro_sec" \
+            && finding "OS is no longer receiving standard security patches (LTS ended, ESM not enabled)."
+    fi
+fi
 
 # ==============================================================================
 #  SUMMARY AND CHANGES SINCE LAST RUN

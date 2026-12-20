@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  NETWORK SETUP SCRIPT v2.0
+#  NETWORK SETUP SCRIPT v2.1
 #  Description: Interactive hostname + netplan network setup for freshly
-#               installed Ubuntu servers (20.04, 22.04, 24.04+ LTS)
+#               installed Ubuntu servers (20.04, 22.04, 24.04, 26.04 LTS)
 #
 #  Notes:
 #   - Only the selected interface is changed. Other netplan files are kept,

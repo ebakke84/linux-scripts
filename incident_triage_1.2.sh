@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  INCIDENT TRIAGE SCRIPT v1.0
+#  INCIDENT TRIAGE SCRIPT v1.2
 #  Description: Read-only evidence collection and triage for a Linux server
 #               suspected of being compromised (Debian/Ubuntu, RHEL family).
 #
@@ -16,7 +16,7 @@
 #     "nothing found", not "nothing there".
 # ==============================================================================
 
-SCRIPT_VERSION="1.1"
+SCRIPT_VERSION="1.2"
 OUT_BASE="/root"
 DAYS=7
 
@@ -237,13 +237,18 @@ fi
 #  0. TOOL HASHES (integrity is verified against packages in step 6)
 # ==============================================================================
 header "0. Hashing the system tools used by this script"
-TOOLS=(ps ss netstat ip ls find stat lsof who w last lastb login sshd sudo su passwd
-       crontab systemctl journalctl bash sh awk grep sed cat top kill)
+TOOLS=(ps ss netstat ip ls find stat lsof who w last lastb login loginctl wtmpdb lastlog2 lslogins
+       sshd sudo su passwd crontab systemctl journalctl bpftool bash sh awk grep sed cat top kill)
 TOOL_PATHS=()
 for t in "${TOOLS[@]}"; do
     p=$(command -v "$t" 2>/dev/null) || continue
     [[ $p == /* ]] || continue
     TOOL_PATHS+=("$(readlink -f "$p")")
+done
+# OpenSSH 9.8+/10.0+ helper binaries live outside $PATH
+for p in /usr/lib/openssh/sshd-session /usr/lib/openssh/sshd-auth \
+         /usr/libexec/openssh/sshd-session /usr/libexec/openssh/sshd-auth; do
+    [[ -f $p ]] && TOOL_PATHS+=("$(readlink -f "$p")")
 done
 printf '%s\n' "${TOOL_PATHS[@]}" | sort -u | xargs -d '\n' sha256sum > "$CASE_DIR/00_tool_hashes.txt" 2>&1
 ok "Tool hashes written."
@@ -329,14 +334,21 @@ ok "Done."
 #  4. SESSIONS AND ACCOUNTS
 # ==============================================================================
 header "4. Sessions and accounts"
-for c in "who -a" "w" "last -Fwix 2>/dev/null | head -n 500" "lastb -Fwi 2>/dev/null | head -n 500" \
-         "lastlog 2>/dev/null | grep -v 'Never logged in'"; do
+for c in "who -a" "w"; do
     collect 04_sessions.txt "$c"
 done
+# Ubuntu 26.04+ and Debian 13+ removed utmp/last/lastb/lastlog in favour of logind, wtmpdb and lastlog2
+have loginctl && collect 04_sessions.txt "loginctl list-sessions --no-pager"
+have last     && collect 04_sessions.txt "last -Fwix 2>/dev/null | head -n 500"
+have wtmpdb   && collect 04_sessions.txt "wtmpdb last 2>/dev/null | head -n 500"
+have lastb    && collect 04_sessions.txt "lastb -Fwi 2>/dev/null | head -n 500"
+have lastlog  && collect 04_sessions.txt "lastlog 2>/dev/null | grep -v 'Never logged in'"
+have lastlog2 && collect 04_sessions.txt "lastlog2 2>/dev/null"
+have lslogins && collect 04_sessions.txt "lslogins -L 2>/dev/null; echo ''; lslogins --failed 2>/dev/null"
 collect 04_accounts.txt "cat /etc/passwd"
 collect 04_accounts.txt "cat /etc/group"
-collect 04_accounts.txt "stat -c '%y  (ctime %z)  %n' /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers /etc/sudoers.d/* 2>/dev/null"
-dump_files 04_sudoers.txt /etc/sudoers /etc/sudoers.d/*
+collect 04_accounts.txt "stat -c '%y  (ctime %z)  %n' /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/* 2>/dev/null"
+dump_files 04_sudoers.txt /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/*
 
 extra_uid0=$(awk -F: '$3 == 0 && $1 != "root" {print $1}' /etc/passwd | xargs)
 [[ -n $extra_uid0 ]] && finding HIGH "Accounts other than root with UID 0: $extra_uid0"
@@ -369,8 +381,8 @@ while IFS=: read -r u _ uid _ _ _ sh; do
     [[ -n $h && $h != [\!\*]* ]] && finding MEDIUM "System account '$u' (uid $uid) has a login shell AND a password."
 done < /etc/passwd
 
-for f in /etc/passwd /etc/shadow /etc/group /etc/sudoers /etc/sudoers.d/*; do
-    is_recent "$f" && finding MEDIUM "$f changed in the last $DAYS days."
+for f in /etc/passwd /etc/shadow /etc/group /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/*; do
+    [[ -e $f ]] && is_recent "$f" && finding MEDIUM "$f changed in the last $DAYS days."
 done
 ok "Done."
 
@@ -399,20 +411,28 @@ while IFS=: read -r user _ _ _ _ home _; do
     [[ -e $home/.ssh/rc ]] && finding MEDIUM "$home/.ssh/rc exists (runs on every SSH login for $user)."
     for pat in $AKF; do
         [[ $pat == "none" ]] && continue
-        f=${pat//%%/$'\x01'}; f=${f//%h/$home}; f=${f//%u/$user}; f=${f//$'\x01'/%}
-        [[ $f == /* ]] || f="$home/$f"
-        [[ -f $f && $seen != *" $f "* ]] || continue
-        seen+="$f "
-        {
-            echo "===== $user: $f"
-            stat -c '      owner=%U mode=%a mtime=%y ctime=%z' "$f"
-            echo "      Fingerprints:"
-            ssh-keygen -lf "$f" 2>/dev/null | sed 's/^/        /'
-            echo "      Content:"
-            sed 's/^/        /' "$f"
-            echo ""
-        } >> "$KEY_OUT"
-        is_recent "$f" && finding MEDIUM "authorized_keys for '$user' changed in the last $DAYS days ($f)."
+        p=${pat//%%/$'\x01'}; p=${p//%h/$home}; p=${p//%u/$user}; p=${p//$'\x01'/%}
+        [[ $p == /* ]] || p="$home/$p"
+        # OpenSSH 10.0+ supports glob patterns in AuthorizedKeysFile
+        if [[ $p == *[*?\[]* ]]; then
+            mapfile -t ak_matches < <(compgen -G "$p")
+        else
+            ak_matches=("$p")
+        fi
+        for f in "${ak_matches[@]}"; do
+            [[ -f $f && $seen != *" $f "* ]] || continue
+            seen+="$f "
+            {
+                echo "===== $user: $f"
+                stat -c '      owner=%U mode=%a mtime=%y ctime=%z' "$f"
+                echo "      Fingerprints:"
+                ssh-keygen -lf "$f" 2>/dev/null | sed 's/^/        /'
+                echo "      Content:"
+                sed 's/^/        /' "$f"
+                echo ""
+            } >> "$KEY_OUT"
+            is_recent "$f" && finding MEDIUM "authorized_keys for '$user' changed in the last $DAYS days ($f)."
+        done
     done
 done < <(getent passwd)
 ok "Done."
@@ -520,9 +540,13 @@ for f in /etc/pam.d/*; do
     is_recent "$f" && finding MEDIUM "PAM config changed in the last $DAYS days: $f"
 done
 
-# --- Kernel modules ---
+# --- Kernel modules and eBPF ---
 collect 06_kernel_modules.txt "lsmod"
 collect 06_kernel_modules.txt "cat /proc/sys/kernel/tainted"
+if have bpftool; then
+    collect 06_kernel_modules.txt "bpftool prog show"
+    collect 06_kernel_modules.txt "bpftool map show"
+fi
 MOD_FILES=()
 if have modinfo; then
     for m in $(lsmod | awk 'NR > 1 {print $1}'); do
@@ -535,6 +559,14 @@ check_unowned MEDIUM "Loaded kernel modules (DKMS/vendor drivers are also unowne
 dump_files 06_kernel_modules.txt /etc/modules /etc/modules-load.d/* /etc/modprobe.d/*
 mod_install=$(grep -hE '^[[:space:]]*install[[:space:]]' /etc/modprobe.d/* /dev/null 2>/dev/null | grep -vE '/bin/(true|false)|/usr/bin/(true|false)')
 [[ -n $mod_install ]] && finding MEDIUM "modprobe 'install' rules that run commands: $(echo "$mod_install" | head -n 3 | xargs)"
+
+# --- Polkit (privilege rules, e.g. for run0/systemd) ---
+POLKIT_FILES=(/etc/polkit-1/rules.d/* /etc/polkit-1/localauthority/*/*)
+dump_files 06_other_hooks.txt "${POLKIT_FILES[@]}"
+check_unowned MEDIUM "Polkit rules" "${POLKIT_FILES[@]}"
+for f in "${POLKIT_FILES[@]}"; do
+    [[ -f $f ]] && is_recent "$f" && finding MEDIUM "Polkit rule changed in the last $DAYS days: $f"
+done
 
 # --- Other hooks: udev, motd, package manager, sudo-free autostart ---
 dump_files 06_other_hooks.txt /etc/udev/rules.d/* /etc/update-motd.d/* /etc/xdg/autostart/*
@@ -657,7 +689,8 @@ ok "Done."
 header "8. Logs and shell history"
 
 for f in /var/log/auth.log* /var/log/secure* /var/log/syslog* /var/log/messages* /var/log/wtmp* \
-         /var/log/btmp* /var/log/audit/audit.log* /var/log/fail2ban.log*; do
+         /var/log/btmp* /var/log/audit/audit.log* /var/log/fail2ban.log* \
+         /var/lib/wtmpdb/wtmp.db* /var/lib/lastlog/lastlog2.db*; do
     [[ -f $f ]] || continue
     (( $(stat -c %s "$f") <= 209715200 )) || { info "Skipping $f (> 200 MB)."; continue; }
     mkdir -p "$CASE_DIR/logs$(dirname "$f")"
@@ -700,7 +733,8 @@ both=$(comm -12 <(echo "$fail_ips") <(echo "$ok_ips") | xargs)
 for f in /var/log/auth.log /var/log/secure /var/log/wtmp; do
     [[ -e $f && ! -s $f ]] && finding MEDIUM "$f exists but is EMPTY (cleared log?)."
 done
-if [[ -e /var/log/wtmp ]] && ! last -n 1 &>/dev/null; then
+# On Ubuntu 26.04+ / Debian 13+, 'last' may come from wtmpdb which does not read legacy /var/log/wtmp
+if [[ -e /var/log/wtmp ]] && have last && ! have wtmpdb && ! last -n 1 &>/dev/null; then
     finding LOW "/var/log/wtmp could not be read by 'last'."
 fi
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  UBUNTU HARDENING SCRIPT v3.6
-#  Description: Interactive, modular hardening for Ubuntu 20.04, 22.04, 24.04+ LTS
+#  UBUNTU HARDENING SCRIPT v3.7
+#  Description: Interactive, modular hardening for Ubuntu 20.04, 22.04, 24.04, 26.04 LTS
 #
 #  Notes:
 #   - SSH password authentication is intentionally KEPT. Brute-force protection
@@ -11,13 +11,14 @@
 #   - Keep your current SSH session open until you have verified a new login.
 # ==============================================================================
 
-SCRIPT_VERSION="3.6"
+SCRIPT_VERSION="3.7"
 MANAGED_TAG="# Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 MANAGED_TAG_APT="// Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 F2B_JAIL="/etc/fail2ban/jail.d/hardening-sshd.conf"
 UU_PERIODIC="/etc/apt/apt.conf.d/20auto-upgrades"
 UU_CONF="/etc/apt/apt.conf.d/52-hardening-unattended-upgrades"
 UU_TIMER_DROPIN="/etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf"
+TRUSTED_IPS=""
 
 if [[ $EUID -ne 0 ]]; then
     echo "This script must be run as root (sudo)."
@@ -283,6 +284,8 @@ if ask_yes "Execute step 2?" y; then
         if ask_yes "  -> Reboot automatically when an update requires it?" n; then
             auto_reboot=1
             read -r -p "  -> Reboot time, HH:MM in server time ($(date +%Z)) [03:30]: " rt_input
+            rt_input=${rt_input#"${rt_input%%[![:space:]]*}"}
+            rt_input=${rt_input%"${rt_input##*[![:space:]]}"}
             if [[ -n $rt_input ]]; then
                 if rt=$(normalize_time "$rt_input"); then
                     reboot_time=$rt
@@ -345,11 +348,12 @@ EOF
             info "Updates install daily at ${install_time} (+0-60 min), reboot (if needed) at ${reboot_time}."
         else
             rm -f "$UU_TIMER_DROPIN"
-            install_time="Ubuntu default (06:00-07:00)"
+            rmdir "$(dirname "$UU_TIMER_DROPIN")" 2>/dev/null || true
         fi
         systemctl daemon-reload
 
-        # --- Enable timers ---
+        # --- Enable timers (unmask first in case a VPS template masked them) ---
+        systemctl unmask apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
         systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1
         systemctl restart apt-daily-upgrade.timer >/dev/null 2>&1
         systemctl enable --now unattended-upgrades.service >/dev/null 2>&1 || true
@@ -377,6 +381,7 @@ EOF
             ok "Dry run OK. Allowed origins: ${origins:-see log}"
         else
             warn "Dry run failed - run 'sudo unattended-upgrade --dry-run --debug' for details."
+            tail -n 5 <<<"$dry"
             uu_ok=0
         fi
 
@@ -419,12 +424,14 @@ if ask_yes "Execute step 3?" y; then
             fi
         done
         f2b_ignore=${f2b_ignore# }
+        TRUSTED_IPS="$f2b_ignore"
 
         f2b_backend=""
         if [[ ! -f /var/log/auth.log ]]; then
             # No rsyslog auth.log: read from the systemd journal instead
+            # OpenSSH 9.8+ uses sshd-session, 10.0+ splits pre-auth into sshd-auth
             apt_install python3-systemd >/dev/null 2>&1 || true
-            f2b_backend=$'backend            = systemd\njournalmatch       = _SYSTEMD_UNIT=ssh.service + _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session'
+            f2b_backend=$'backend            = systemd\njournalmatch       = _SYSTEMD_UNIT=ssh.service + _SYSTEMD_UNIT=sshd.service + _COMM=sshd + _COMM=sshd-session + _COMM=sshd-auth'
         fi
 
         backup_file "$F2B_JAIL"
@@ -516,7 +523,7 @@ if (( do_ssh )); then
                 valid=0
             fi
         fi
-        (( valid )) || { warn "AllowGroups skipped."; allow_groups=""; }
+        (( valid )) && allow_groups=$(xargs <<<"$allow_groups") || { warn "AllowGroups skipped."; allow_groups=""; }
     fi
 
     SSH_SETTINGS=(
@@ -534,10 +541,18 @@ if (( do_ssh )); then
 
     # Password authentication is kept by design. Say so clearly if it was off before.
     ensure_sshd_rundir
-    prev_pwauth=$(sshd -T 2>/dev/null | awk '$1=="passwordauthentication" {print $2}')
+    SSHD_BEFORE=$(sshd -T 2>/dev/null)
+    prev_pwauth=$(awk '$1=="passwordauthentication" {print $2}' <<<"$SSHD_BEFORE")
     if [[ $prev_pwauth == "no" ]]; then
         info "SSH password authentication is currently OFF (key-only, e.g. cloud-init)."
         info "This step turns it ON by design - Fail2Ban, rate limiting and the password policy protect it."
+    fi
+
+    # OpenSSH 9.8+ (Ubuntu 26.04+): exempt trusted admin/NAT IPs from PerSourcePenalties too
+    if [[ -n $TRUSTED_IPS ]] && grep -q '^persourcepenaltyexemptlist ' <<<"$SSHD_BEFORE"; then
+        exempt_csv=${TRUSTED_IPS// /,}
+        SSH_SETTINGS+=("PerSourcePenaltyExemptList $exempt_csv")
+        info "OpenSSH PerSourcePenalties detected: exempting trusted IPs ($exempt_csv)."
     fi
 
     SSHD_MAIN=/etc/ssh/sshd_config
@@ -944,7 +959,7 @@ if [[ -f $UU_CONF ]]; then
     echo " Settings           : $UU_CONF"
     echo " Schedule           : $UU_PERIODIC"
     [[ -f $UU_TIMER_DROPIN ]] && echo " Install time       : $UU_TIMER_DROPIN"
-    if [[ $uu_reboot == "true" ]]; then
+    if [[ ${uu_reboot,,} == "true" ]]; then
         echo " Auto reboot        : Yes, at ${uu_time:-?} when required"
     else
         echo " Auto reboot        : No - reboot manually when 'Reboot: REQUIRED' shows"

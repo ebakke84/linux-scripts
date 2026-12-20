@@ -20,3 +20,37 @@ jobs:
 
       - name: ShellCheck (warnings also fail the build)
         run: shellcheck -S warning *.sh
+
+  smoke-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu:24.04, ubuntu:26.04]
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax and CLI help check
+        run: |
+          for f in *.sh; do bash -n "$f"; done
+          ./audit_server_*.sh -h
+          ./incident_triage_*.sh -h
+          ./upgrade_check_*.sh --help
+
+      - name: Read-only audit_server smoke test
+        run: |
+          ./audit_server_*.sh -f -j -o /tmp/audit-ci
+          test -n "$(ls /tmp/audit-ci/audit_*.txt 2>/dev/null)"
+          test -n "$(ls /tmp/audit-ci/baseline_*.txt 2>/dev/null)"
+
+      - name: Read-only upgrade_check pre/post smoke test
+        run: |
+          rc=0; UPGRADE_STATE_DIR=/tmp/uc-ci ./upgrade_check_*.sh pre || rc=$?
+          echo "pre exit code: $rc"
+          test "$rc" -le 1
+          rc=0; UPGRADE_STATE_DIR=/tmp/uc-ci ./upgrade_check_*.sh post || rc=$?
+          echo "post exit code: $rc"
+          test "$rc" -le 1
+

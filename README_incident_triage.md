@@ -1,4 +1,4 @@
-# Incident Triage Script v1.1
+# Incident Triage Script v1.2
 
 Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i riktig rekkefølge, leter etter kjente tegn på kompromittering og pakker alt i ett arkiv med SHA-256-sjekksum. Skriptet stopper ingenting, endrer ingen konfigurasjon og kontakter ikke nettet.
 
@@ -34,7 +34,7 @@ Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i rikt
 ## Rask start
 
 ```bash
-sudo ./incident_triage_1.1.sh -o /mnt/usb -d 14
+sudo ./incident_triage_1.2.sh -o /mnt/usb -d 14
 ```
 
 | Valg | Betydning |
@@ -53,15 +53,15 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 
 | # | Steg | Innhold |
 |---|---|---|
-| 0 | Verktøy | SHA-256 av `ps`, `ss`, `ls`, `find`, `sshd`, `sudo` m.fl. Sjekkes mot pakkene i steg 7 |
+| 0 | Verktøy | SHA-256 av `ps`, `ss`, `ls`, `find`, `sshd` (inkl. `sshd-session`/`sshd-auth`), `sudo`, `bpftool`, `wtmpdb`/`lastlog2` m.fl. Sjekkes mot pakkene i steg 7 |
 | 1 | System | Tid (lokal og UTC), oppetid, kjerne, oppstarter, monteringer |
 | 2 | Prosesser | Full prosessliste og tre, åpne filer (`lsof`), kjørbar fil og arbeidsmappe per prosess |
 | 3 | Nettverk | Alle forbindelser med prosess, lyttende porter, ARP, ruter, DNS, brannmurregler |
-| 4 | Sesjoner og kontoer | Innloggede, `last`, `lastb`, `lastlog`, kontoer, sudoers, passordstatus (**ingen hasher kopieres**) |
-| 5 | SSH | `sshd -T`, alle `authorized_keys` med innhold, fingeravtrykk og tidsstempler |
-| 6 | Persistens | Cron, at, systemd-enheter, drop-ins (`*.service.d/*.conf`) og -generatorer, rc.local, init.d, skall-oppstartsfiler, `ld.so.preload`, PAM, kjernemoduler, modprobe, udev, motd, pakkebehandler-hooks |
+| 4 | Sesjoner og kontoer | Innloggede (`who`/`loginctl`), `last`/`wtmpdb`, `lastb`/`lslogins`, `lastlog`/`lastlog2`, kontoer, sudoers (inkl. `/etc/sudoers-rs`), passordstatus (**ingen hasher kopieres**) |
+| 5 | SSH | `sshd -T`, alle `authorized_keys` (inkl. `AuthorizedKeysFile`-globs på OpenSSH 10+) med innhold, fingeravtrykk og tidsstempler |
+| 6 | Persistens | Cron, at, systemd-enheter, drop-ins (`*.service.d/*.conf`) og -generatorer, Polkit-regler, rc.local, init.d, skall-oppstartsfiler, `ld.so.preload`, PAM, kjernemoduler, lastede eBPF-programmer/-maps (`bpftool`), modprobe, udev, motd, pakkebehandler-hooks |
 | 7 | Filsystem | Pakkekontroll, filer uten pakke, SUID/SGID, capabilities, `/tmp`, `/var/tmp`, `/dev/shm`, `/dev`, nylig endrede filer, web shells |
-| 8 | Logger | Kopi av auth/secure, syslog/messages, wtmp/btmp, audit og fail2ban-logger, journal for perioden, innloggingsoppsummering, skallhistorikk |
+| 8 | Logger | Kopi av auth/secure, syslog/messages, wtmp/btmp samt `wtmpdb`/`lastlog2` SQLite-databaser, audit og fail2ban-logger, journal for perioden, innloggingsoppsummering, skallhistorikk |
 | 9 | Containere | Docker/Podman med privilegier, nettverk og monteringer |
 
 ---
@@ -83,8 +83,8 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 - Historikkfil koblet til `/dev/null`
 
 **MEDIUM: gå gjennom**
-- Kontoer, `passwd`/`shadow`/`sudoers`, `authorized_keys`, cron, systemd-enheter, PAM eller skall-oppstartsfiler endret i perioden
-- Cron-, motd-, init- eller systemd-filer uten pakke
+- Kontoer, `passwd`/`shadow`/`sudoers` (inkl. `/etc/sudoers-rs`), Polkit-regler, `authorized_keys`, cron, systemd-enheter, PAM eller skall-oppstartsfiler endret i perioden
+- Cron-, motd-, init-, Polkit- eller systemd-filer uten pakke
 - Mistenkelige mønstre (`curl`, `wget`, `/dev/tcp`, `bash -i`, `base64 -d`, `unset HISTFILE` …) i cron og oppstartsfiler
 - `/etc/ssh/sshrc` eller `~/.ssh/rc`, `AuthorizedKeysCommand`
 - Kjernemoduler uten pakke (DKMS-drivere er også uten pakke)
@@ -149,6 +149,15 @@ Loggingen stoppes før arkivet lages, så `00_collection_log.txt` i arkivet er k
 ---
 
 ## Endringslogg
+
+### v1.2
+
+**Nytt**
+- Støtte for Ubuntu 26.04 LTS og Debian 13 (utmp/Y2038-overgangen): samler inn `loginctl list-sessions`, `wtmpdb last`, `lastlog2`, `lslogins -L`/`--failed`, samt SQLite-databasene `/var/lib/wtmpdb/wtmp.db*` og `/var/lib/lastlog/lastlog2.db*`.
+- Støtte for `sudo-rs` (`/etc/sudoers-rs`) i sudoers-innsamling og sjekk av nylige endringer.
+- Støtte for OpenSSH 10+: glob-utvidelse i `AuthorizedKeysFile` og SHA-256-hashing av `sshd-session` og `sshd-auth`.
+- Samler inn lastede eBPF-programmer og -maps via `bpftool prog show` / `bpftool map show` i `06_kernel_modules.txt` (når `bpftool` er installert).
+- Samler inn og sjekker Polkit-regler (`/etc/polkit-1/rules.d/*` og `/etc/polkit-1/localauthority/*/*`) for filer uten pakke og nylige endringer.
 
 ### v1.1
 

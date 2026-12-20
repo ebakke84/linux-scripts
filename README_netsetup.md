@@ -2,8 +2,8 @@
 
 Interaktivt skript for å sette hostname og nettverk (netplan) på en nyinstallert Ubuntu-server. Bare kortet du velger endres, alt tas backup av, og ny nettverkskonfigurasjon rulles automatisk tilbake hvis du ikke bekrefter den.
 
-**Støttede versjoner:** Ubuntu 20.04, 22.04 og 24.04+ LTS
-(20.04 er ute av standard support og får kun sikkerhetsoppdateringer via ESM/Ubuntu Pro.)
+**Støttede versjoner:** Ubuntu 20.04, 22.04, 24.04 og 26.04 LTS
+(20.04 er ute av standard support og får kun sikkerhetsoppdateringer via ESM/Ubuntu Pro; 22.04 går ut av standard support i april 2027.)
 
 > **Viktig:** Skriptet er laget for servere med kablet nettverk. På Ubuntu Desktop (NetworkManager) er `nmcli` eller innstillingene i GUI vanligvis et bedre valg. Trådløse kort håndteres ikke.
 
@@ -224,7 +224,7 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 
 **Gateway-ping feiler.** Noen rutere og brannmurer svarer ikke på ping. Det gir en advarsel, men er ikke nødvendigvis en feil. Sjekk DNS-testen og om du når andre maskiner.
 
-**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.5.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
+**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.7.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
 
 **v1.** Servere som har kjørt v1 kan ha `/etc/netplan/99-custom-net.yaml` og mappen `/etc/netplan/backup/`. v2 oppdager `99-custom-net.yaml` hvis den konfigurerer samme kort og tilbyr å deaktivere den. Mappen `backup/` røres ikke og kan slettes manuelt når du ikke trenger den.
 

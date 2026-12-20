@@ -1,8 +1,8 @@
-# Ubuntu Hardening Script v3.6
+# Ubuntu Hardening Script v3.7
 
 Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
 
-**Støttede versjoner:** Ubuntu 20.04, 22.04 og 24.04+ LTS
+**Støttede versjoner:** Ubuntu 20.04, 22.04, 24.04 og 26.04 LTS
 (20.04 er ute av standard support og får kun sikkerhetsoppdateringer via ESM/Ubuntu Pro.)
 
 > **Viktig:** SSH-innlogging med passord beholdes bevisst. Beskyttelse mot brute force håndteres i stedet av Fail2Ban, rate limiting i UFW, begrensninger i sshd og en streng passordpolicy.
@@ -26,8 +26,8 @@ Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-serv
 ## Rask start
 
 ```bash
-chmod +x ubuntu_hardening_3.6.sh
-sudo ./ubuntu_hardening_3.6.sh
+chmod +x ubuntu_hardening_3.7.sh
+sudo ./ubuntu_hardening_3.7.sh
 ```
 
 Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
@@ -108,7 +108,7 @@ Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `
 | `bantime.maxtime` | 1w | … opp til maks én uke |
 | `ignoreip` | valgfritt | IP-er/nett som aldri utestenges. Mellomrom eller komma mellom verdiene; ugyldige verdier (f.eks. `n`) hoppes over med en advarsel |
 
-SSH-porten hentes automatisk fra sshd. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
+SSH-porten hentes automatisk fra sshd. `journalmatch` inkluderer også `_COMM=sshd-auth` (OpenSSH 10+ på Ubuntu 26.04 LTS), slik at feilede innloggingsforsøk fortsatt fanges opp. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
 
 > **Tips:** Legg IP-adressene til overvåking, backup og andre systemer som logger inn via SSH i `ignoreip`. Ellers kan en feilkonfigurert tjeneste stenge seg selv ute.
 
@@ -128,6 +128,7 @@ Følgende settes (passordinnlogging beholdes):
 | `ClientAliveCountMax` | 2 | Døde sesjoner kobles fra etter ca. 10 min |
 | `X11Forwarding` | no | Unødvendig på servere |
 | `AllowGroups` | valgfritt | Bare medlemmer av angitte grupper får logge inn |
+| `PerSourcePenaltyExemptList` | fra `ignoreip` | Kun OpenSSH 9.8+ (Ubuntu 26.04+): unntar hvitelistede IP-er fra OpenSSH sine innebygde straffetiltak |
 
 - Bruker drop-in-filen `00-hardening.conf` når `sshd_config` har `Include`. Ellers legges en merket blokk øverst i `sshd_config`. sshd bruker *første* verdi den finner, så innstillingene må komme først.
 - `ClientAlive*` kobler bare fra døde forbindelser, ikke aktive sesjoner som står i ro.
@@ -239,7 +240,7 @@ Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det d
 | `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer (kun root, `600`) |
 | `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.6`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
+Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.7`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
 
 ---
 
@@ -316,7 +317,7 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 | Mange utestengelser samtidig | `sudo fail2ban-client unban --all` og sjekk `/var/log/fail2ban.log` for årsak |
 | Oppdateringer installeres ikke | `systemctl list-timers 'apt-daily*'`, `apt-config dump \| grep -i unattended` og `/var/log/unattended-upgrades/unattended-upgrades.log` |
 | Serveren rebooter ikke etter kjerneoppdatering | Sjekk `apt-config dump \| grep Automatic-Reboot`, at `/var/run/reboot-required` finnes, og loggen over |
-| Uventet reboot | `last -x reboot` og `/var/log/unattended-upgrades/unattended-upgrades.log` |
+| Uventet reboot | `last -x reboot` (eller `wtmpdb last` på 26.04) og `/var/log/unattended-upgrades/unattended-upgrades.log` |
 | SSH-innstilling har ikke effekt | `sudo sshd -T \| grep -i <innstilling>` – en annen fil i `sshd_config.d/` kan overstyre |
 | Fail2Ban-jail kjører ikke | `sudo fail2ban-client -t` og `sudo journalctl -u fail2ban` |
 | Nettverksproblemer etter steg 6 | Sett `rp_filter = 2` i `/etc/sysctl.d/99-hardening.conf` og kjør `sudo sysctl --system` |
@@ -325,6 +326,18 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 ---
 
 ## Endringslogg
+
+### v3.7
+
+**Nytt**
+- Støtte for Ubuntu 26.04 LTS og OpenSSH 10+: Fail2Ban `journalmatch` inkluderer `_COMM=sshd-auth`, og hvitelistede IP-er fra Fail2Ban legges automatisk til `PerSourcePenaltyExemptList` når `sshd` støtter det (OpenSSH 9.8+).
+
+**Rettet**
+- Trimmer innledende/etterfølgende mellomrom i valgt reboot-tidspunkt og `AllowGroups`.
+- Kjører `systemctl unmask` på `apt-daily.timer` og `apt-daily-upgrade.timer` før aktivering, i tilfelle de var maskert.
+- Viser siste feillinjer fra `unattended-upgrade --dry-run` hvis testen feiler.
+- Case-insensitiv sjekk av `Automatic-Reboot` (`True`/`true`) i oppsummeringen.
+- Fjernet ubrukt `install_time`-variabel og rydder opp tom `apt-daily-upgrade.timer.d`-mappe når automatisk reboot slås av.
 
 ### v3.6
 
