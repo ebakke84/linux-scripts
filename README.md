@@ -8,7 +8,7 @@ Alle skriptene kjøres som root (`sudo`), logger det de gjør og tar backup før
 
 | Skript | Hva det gjør | Endrer systemet | Systemer | Dokumentasjon |
 |---|---|---|---|---|
-| [`netsetup_2.1.sh`](netsetup_2.1.sh) | Hostname og nettverk (netplan) på nyinstallert server, med automatisk tilbakerulling | Ja | Ubuntu 20.04–26.04 LTS | [README](README_netsetup.md) |
+| [`netsetup_2.2.sh`](netsetup_2.2.sh) | Hostname og nettverk (netplan) på nyinstallert server, med automatisk tilbakerulling | Ja | Ubuntu 20.04–26.04 LTS | [README](README_netsetup.md) |
 | [`ubuntu_hardening_3.7.sh`](ubuntu_hardening_3.7.sh) | Grunnleggende herding: oppdateringer, automatiske oppdateringer med valgfri reboot, Fail2Ban, SSH, UFW, sysctl, passordpolicy | Ja | Ubuntu 20.04–26.04 LTS | [README](README_ubuntu_hardening.md) |
 | [`audit_server_3.3.sh`](audit_server_3.3.sh) | Kartlegging av tilgang, tjenester, pakker, Java/Log4j m.m., med endringer siden forrige kjøring | Nei | Ubuntu/Debian, RHEL-familien | [README](README_audit_server.md) |
 | [`upgrade_check_2.3.sh`](upgrade_check_2.3.sh) | Før/etter-sjekk (og valgfri automatisert `pre` → `apt upgrade` → `post`) ved oppgraderinger | Kun ved `upgrade`/`full-upgrade` | Ubuntu/Debian | [README](README_upgrade_check.md) |
@@ -19,7 +19,7 @@ HAProxy-konfiguratoren ligger i eget repo: [HA-Proxy-generator](https://github.c
 ## Anbefalt rekkefølge for en ny server
 
 ```
-netsetup_2.1.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
+netsetup_2.2.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
 ```
 
 Ved oppgraderinger: `upgrade_check_2.3.sh upgrade` (kjører `pre` → `apt upgrade` → `post` automatisk), eller manuelt `upgrade_check_2.3.sh pre` → `apt upgrade` → `upgrade_check_2.3.sh post` (og igjen etter reboot).
