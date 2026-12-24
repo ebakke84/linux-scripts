@@ -1,4 +1,4 @@
-# Incident Triage Script v1.2
+# Incident Triage Script v1.3
 
 Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i riktig rekkefølge, leter etter kjente tegn på kompromittering og pakker alt i ett arkiv med SHA-256-sjekksum. Skriptet stopper ingenting, endrer ingen konfigurasjon og kontakter ikke nettet.
 
@@ -34,7 +34,7 @@ Skript for **mistanke om innbrudd** på en Linux-server. Det sikrer bevis i rikt
 ## Rask start
 
 ```bash
-sudo ./incident_triage_1.2.sh -o /mnt/usb -d 14
+sudo ./incident_triage_1.3.sh -o /mnt/usb -d 14
 ```
 
 | Valg | Betydning |
@@ -74,7 +74,8 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 - Prosess med `LD_PRELOAD`, eller `/etc/ld.so.preload` i bruk
 - Andre kontoer enn root med UID 0, kontoer med tomt passord
 - Systemverktøy eller binærfiler/biblioteker som avviker fra pakken
-- SUID/SGID-filer eller filer med capabilities uten pakke, eller nylig endret
+- SUID/SGID-filer eller filer med capabilities uten pakke
+- SUID/SGID-filer som er nylig endret, unntatt kjente programmer (`sudo`, `passwd`, `mount` osv.) som er identiske med pakken
 - PAM-moduler uten pakke
 - ELF-filer i temp-mapper, vanlige filer i `/dev`, mapper med navn som `...`
 - Mistenkelige mønstre i egne systemd-enheter og drop-ins (f.eks. `ExecStartPost=` i `override.conf`)
@@ -94,9 +95,12 @@ Rekkefølgen følger vanlig praksis: det som forsvinner raskest, samles først.
 
 **LOW: til informasjon**
 - Prosesser som kjører slettet binærfil i systemmapper (normalt etter oppdatering til tjenesten startes på nytt)
+- Nylig endrede filer som er identiske med pakken, samlet i ett funn (normalt etter installasjon og oppdateringer). Listen ligger i `07_recent_package_files.txt`
 - rc.local med innhold, privilegerte containere, endrede bruker-oppstartsfiler
 
 Funn er **spor å følge opp, ikke bevis**. Endringer i perioden kan være helt legitime (oppdateringer, admin-arbeid). Sammenlign med det dere vet ble gjort.
+
+**Nylig endret, men uendret innhold.** Cron-filer, systemd-enheter, PAM, sudoers, skall-oppstartsfiler, Polkit-regler og SUID-filer som er endret i perioden, sammenlignes med pakkens sjekksummer. Bare de som avviker, eller ikke kan kontrolleres, vises enkeltvis. `dpkg` kontrollerer ikke rettigheter, så en ny SUID-bit på et vanlig program (f.eks. `bash` eller `find`) meldes alltid som HIGH. En angriper med root kan også endre sjekksummene i `/var/lib/dpkg`, så se gjennom listen ved reell mistanke.
 
 Tidsstempler sjekkes både på *mtime* og *ctime*. Angripere endrer ofte mtime for å skjule seg, mens ctime er vanskeligere å forfalske.
 
@@ -149,6 +153,12 @@ Loggingen stoppes før arkivet lages, så `00_collection_log.txt` i arkivet er k
 ---
 
 ## Endringslogg
+
+### v1.3
+
+**Rettet**
+- Vanlige pakkeoppdateringer ga mange falske HIGH- og MEDIUM-funn. En nyinstallert server fikk 16–17 HIGH for `sudo`, `passwd` o.l. Umodifiserte pakkefiler samles nå i ett LOW-funn.
+- Programmer i `sbin` ble ikke funnet etter `su` uten `-` på Debian.
 
 ### v1.2
 

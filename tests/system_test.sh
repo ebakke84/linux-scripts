@@ -76,6 +76,8 @@ print("MATCH" if files and all(uu.is_allowed_origin(O(f), origins) for f in file
 PY
 t  "-updates pattern matches the real archive" grep -qx MATCH "$T/match"
 grep -qx MATCH "$T/match" || show "$T/match" 8
+t  "source routing off"        test "$(sysctl -n net.ipv4.conf.all.accept_source_route)" = 0
+t  "rp_filter loose"           test "$(sysctl -n net.ipv4.conf.all.rp_filter)" = 2
 t  "correct password accepted" login "$PW" testadm
 tn "root rejected"             login x root
 for i in 1 2 3; do login "wrong$i" testadm >/dev/null 2>&1; sleep 1; done; sleep 4
@@ -87,8 +89,11 @@ t  "strong password accepted"  weak "$PW-ny7"
 PW="$PW-ny7"
 
 echo "== Hardening: running again with only Enter keeps the choices"
+echo 'net.ipv4.conf.all.accept_redirects = 1' >/etc/sysctl.d/99-zz-test.conf
 for f in "$JAIL" "$UU" "$TIMER" "$SSHD"; do cp "$f" "$T/$(basename "$(dirname "$f")")-$(basename "$f")"; done
 python3 tests/drive.py -- "${HARD[0]}" >"$T/run2" 2>&1
+t  "overridden sysctl setting is reported" grep -q "accept_redirects is '1' (expected '0')" "$T/run2"
+rm /etc/sysctl.d/99-zz-test.conf
 for f in "$JAIL" "$UU" "$TIMER" "$SSHD"; do t "unchanged: $f" cmp "$f" "$T/$(basename "$(dirname "$f")")-$(basename "$f")"; done
 python3 tests/drive.py -e 'Trusted IPs=none' -e 'Allowed group=none' -e 'Configure UFW=n' -- "${HARD[0]}" >"$T/run3" 2>&1
 t  "'none' clears trusted IPs" grep -qE '^ignoreip += 127\.0\.0\.1/8 ::1 *$' "$JAIL"

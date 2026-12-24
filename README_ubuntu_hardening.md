@@ -1,8 +1,8 @@
-# Ubuntu Hardening Script v3.7
+# Ubuntu Hardening Script v3.8
 
-Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
+Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu- og Debian-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
 
-**Støttede versjoner:** Ubuntu 20.04, 22.04, 24.04 og 26.04 LTS
+**Støttede versjoner:** Ubuntu 20.04, 22.04, 24.04 og 26.04 LTS, og Debian 12 og 13
 (20.04 er ute av standard support og får kun sikkerhetsoppdateringer via ESM/Ubuntu Pro.)
 
 > **Viktig:** SSH-innlogging med passord beholdes bevisst. Beskyttelse mot brute force håndteres i stedet av Fail2Ban, rate limiting i UFW, begrensninger i sshd og en streng passordpolicy.
@@ -26,11 +26,15 @@ Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-serv
 ## Rask start
 
 ```bash
-chmod +x ubuntu_hardening_3.7.sh
-sudo ./ubuntu_hardening_3.7.sh
+chmod +x ubuntu_hardening_3.8.sh
+sudo ./ubuntu_hardening_3.8.sh
 ```
 
-Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
+Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`. Ctrl+D regnes aldri som et svar, men stopper skriptet.
+
+**Kjøre på nytt:** Skriptet kan trygt kjøres flere ganger. Hvitelisten i Fail2Ban, `AllowGroups` og valgene for automatiske oppdateringer fra forrige kjøring er standardvalg. Skriv `none` for å fjerne hvitelisten eller `AllowGroups`.
+
+**Brutt SSH-forbindelse:** Steget som pågår fullføres, og skriptet stopper ved neste spørsmål. Kjør det på nytt for resten.
 
 ---
 
@@ -67,11 +71,11 @@ Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små b
 
 ### Steg 2 – Automatiske oppdateringer
 
-Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `/var/run/reboot-required` etter kjerneoppdateringer. Skriptet stiller to spørsmål:
+Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `/var/run/reboot-required` etter kjerneoppdateringer (på Debian gjør `unattended-upgrades` det selv). Skriptet stiller to spørsmål:
 
 | Spørsmål | Standard | Effekt |
 |---|---|---|
-| Også vanlige feilrettinger (`-updates`)? | Nei | Nei = kun sikkerhetsoppdateringer. Ja = også `-updates`, som gir flere endringer uten tilsyn |
+| Også vanlige feilrettinger (`-updates`)? | Nei | Nei = kun sikkerhetsoppdateringer (på Debian også punktutgivelser, som er Debians standard). Ja = også `-updates`, som gir flere endringer uten tilsyn |
 | Automatisk reboot når det kreves? | Nei | Ja = reboot på valgt tidspunkt (standard `03:30`, serverens lokale tid) |
 
 **Hva som settes:**
@@ -87,7 +91,7 @@ Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `
 | `Automatic-Reboot-WithUsers` | true | Hindrer at en glemt SSH-sesjon blokkerer rebooten |
 | `Automatic-Reboot-Time` | ditt valg | Tidspunkt for reboot |
 
-**Tidspunkt:** Ubuntu installerer normalt oppdateringer mellom 06:00 og 07:00. Velger du automatisk reboot, flytter skriptet installasjonen til **ca. 2 timer før reboot** (+0–60 min tilfeldig forsinkelse). Da skjer både oppdatering og reboot samme natt, og ikke i arbeidstiden. Eksempel: reboot 03:30 gir installasjon 01:30–02:30.
+**Tidspunkt:** Ubuntu og Debian installerer normalt oppdateringer mellom 06:00 og 07:00. Velger du automatisk reboot, flytter skriptet installasjonen til **ca. 2 timer før reboot** (+0–60 min tilfeldig forsinkelse). Da skjer både oppdatering og reboot samme natt, og ikke i arbeidstiden. Eksempel: reboot 03:30 gir installasjon 01:30–02:30.
 
 **Verifisering:**
 - Skriptet sjekker med `apt-config dump` at verdiene faktisk gjelder og ikke overstyres av andre filer.
@@ -108,7 +112,7 @@ Installerer `unattended-upgrades` og `update-notifier-common`. Den siste lager `
 | `bantime.maxtime` | 1w | … opp til maks én uke |
 | `ignoreip` | valgfritt | IP-er/nett som aldri utestenges. Mellomrom eller komma mellom verdiene; ugyldige verdier (f.eks. `n`) hoppes over med en advarsel |
 
-SSH-porten hentes automatisk fra sshd. `journalmatch` inkluderer også `_COMM=sshd-auth` (OpenSSH 10+ på Ubuntu 26.04 LTS), slik at feilede innloggingsforsøk fortsatt fanges opp. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
+SSH-porten hentes automatisk fra sshd. `journalmatch` inkluderer også `_COMM=sshd-auth` (OpenSSH 10+ på Ubuntu 26.04 LTS og Debian 13), slik at feilede innloggingsforsøk fortsatt fanges opp. Konfigurasjonen testes med `fail2ban-client -t` og rulles tilbake hvis den feiler.
 
 > **Tips:** Legg IP-adressene til overvåking, backup og andre systemer som logger inn via SSH i `ignoreip`. Ellers kan en feilkonfigurert tjeneste stenge seg selv ute.
 
@@ -128,8 +132,9 @@ Følgende settes (passordinnlogging beholdes):
 | `ClientAliveCountMax` | 2 | Døde sesjoner kobles fra etter ca. 10 min |
 | `X11Forwarding` | no | Unødvendig på servere |
 | `AllowGroups` | valgfritt | Bare medlemmer av angitte grupper får logge inn |
-| `PerSourcePenaltyExemptList` | fra `ignoreip` | Kun OpenSSH 9.8+ (Ubuntu 26.04+): unntar hvitelistede IP-er fra OpenSSH sine innebygde straffetiltak |
+| `PerSourcePenaltyExemptList` | fra `ignoreip` | Kun OpenSSH 9.8+ (Ubuntu 26.04+, Debian 13): unntar hvitelistede IP-er fra OpenSSH sine innebygde straffetiltak |
 
+- Mangler `sudo` (vanlig på Debian når root fikk passord i installasjonen), tilbyr skriptet å installere det. Uten `sudo` trenger administratorene root-passordet når root-innlogging er av. Husk at brukeren må være medlem av `sudo`-gruppen.
 - Bruker drop-in-filen `00-hardening.conf` når `sshd_config` har `Include`. Ellers legges en merket blokk øverst i `sshd_config`. sshd bruker *første* verdi den finner, så innstillingene må komme først.
 - `ClientAlive*` kobler bare fra døde forbindelser, ikke aktive sesjoner som står i ro.
 - Konfigurasjonen testes med `sshd -t` før reload, og effektive verdier verifiseres med `sshd -T` etterpå. Ved syntaksfeil rulles alt tilbake.
@@ -240,7 +245,7 @@ Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det d
 | `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer (kun root, `600`) |
 | `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.7`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
+Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.8`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
 
 ---
 
@@ -262,7 +267,7 @@ sudo shutdown -c
 
 # SSH (drop-in)
 sudo rm /etc/ssh/sshd_config.d/00-hardening.conf
-sudo cp -a $B/etc/ssh/sshd_config.d/* /etc/ssh/sshd_config.d/ 2>/dev/null
+sudo cp -a $B/etc/ssh/sshd_config.d/. /etc/ssh/sshd_config.d/ 2>/dev/null
 sudo sshd -t && sudo systemctl reload ssh
 
 # Fail2Ban
@@ -287,6 +292,8 @@ Merk at noen sysctl-verdier beholder sin nåværende verdi til neste reboot, sel
 **Tjenester restartes automatisk.** På Ubuntu 22.04+ restarter `needrestart` berørte tjenester (f.eks. nginx, apache, php-fpm) etter oppdateringer, også uten reboot. Det gir et lite avbrudd i oppdateringsvinduet.
 
 **`-updates`.** Gir flere og større endringer uten tilsyn enn bare sikkerhetsoppdateringer. Vanligvis trygt på Ubuntu LTS, men vurder kun sikkerhetsoppdateringer på kritiske servere.
+
+**Kjerneoppdateringer på Debian.** Det er bare kjerneoppdateringer som setter `/var/run/reboot-required` på Debian. Automatisk reboot utløses derfor ikke av f.eks. nye `libc6` alene.
 
 **Docker omgår UFW.** Porter publisert med `-p` åpnes via Dockers egne iptables-regler, uavhengig av UFW. Bind containere til `127.0.0.1` eller bruk `DOCKER-USER`-kjeden. Skriptet advarer hvis Docker er installert.
 
@@ -326,6 +333,21 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 ---
 
 ## Endringslogg
+
+### v3.8
+
+**Nytt**
+- Støtte for Debian 12 og 13.
+- Tidligere valg er standard når skriptet kjøres på nytt: hviteliste, `AllowGroups`, `-updates`, automatisk reboot og tidspunkt.
+- Tilbyr å installere `sudo` hvis det mangler.
+
+**Rettet**
+- Lukket input (Ctrl+D, brutt forbindelse) ble tolket som standardsvar, så nesten alle stegene ble kjørt.
+- Hvitelisten i Fail2Ban og `AllowGroups` ble nullstilt når skriptet ble kjørt på nytt med bare Enter.
+- SSH-sesjonen ble ikke oppdaget gjennom `sudo` på Ubuntu 26.04, så sperren mot å stenge SSH ute uteble.
+- Brutt SSH-forbindelse kunne stoppe skriptet midt i et steg.
+- Steg 6 ga «WARNINGS» på Ubuntu 20.04 og 22.04 på grunn av distribusjonens egne sysctl-filer. Nå kontrolleres det at skriptets egne verdier faktisk gjelder, og overstyrte verdier meldes.
+- Kommandoen for å gjenopprette SSH-filer fra backup i denne README-en virket ikke for vanlige brukere.
 
 ### v3.7
 

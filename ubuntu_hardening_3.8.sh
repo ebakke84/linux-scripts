@@ -962,12 +962,21 @@ EOF
 
     # Only stderr counts: stdout lists every key set, and some key names contain "error"
     sysctl_err=$(sysctl -e --system 2>&1 >/dev/null)
-    sysctl_rc=$?
-    if (( sysctl_rc == 0 )) && [[ -z $sysctl_err ]]; then
-        ok "Sysctl settings applied."
+    # Judge by the values in effect, not by the messages: on Ubuntu 20.04/22.04 sysctl
+    # complains about the distribution's own files ("Invalid argument")
+    sysctl_bad=""
+    while IFS='=' read -r key val; do
+        key=${key//[[:space:]]/}; val=${val//[[:space:]]/}
+        cur=$(sysctl -n "$key" 2>/dev/null) || continue      # not in this kernel (e.g. IPv6 off)
+        [[ $cur == "$val" ]] || sysctl_bad+="    $key is '$cur' (expected '$val')"$'\n'
+    done < <(grep -E '^[a-z]' "$SYSCTL_FILE")
+    if [[ -z $sysctl_bad ]]; then
+        ok "Sysctl settings applied and verified."
+        [[ -n $sysctl_err ]] && info "Messages about settings in other files (not from this script):" && echo "$sysctl_err"
         s6="Completed (network/kernel hardened, rp_filter=$RP)"
     else
-        warn "Some sysctl settings could not be applied:"
+        warn "Some sysctl settings are not in effect (overridden by another file, or refused by the kernel):"
+        printf '%s' "$sysctl_bad"
         [[ -n $sysctl_err ]] && echo "$sysctl_err"
         s6="Applied with WARNINGS"
     fi
