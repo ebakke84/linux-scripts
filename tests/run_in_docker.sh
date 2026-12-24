@@ -9,6 +9,10 @@ FROM $image
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus openssh-server python3 \
     iproute2 iputils-ping procps cron curl ca-certificates passwd libpam-systemd lsof less >/dev/null
+# Container image leftovers no real server has; and 20.04 needs iptables-nft on new kernels
+RUN rm -f /usr/bin/man /usr/sbin/initctl /usr/local/sbin/unminimize; \\
+    if grep -q focal /etc/os-release; then apt-get install -y -qq iptables >/dev/null; \\
+    update-alternatives --set iptables /usr/sbin/iptables-nft; update-alternatives --set ip6tables /usr/sbin/ip6tables-nft; fi
 RUN systemctl mask systemd-logind.service getty.target console-getty.service && rm -f /usr/sbin/policy-rc.d
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

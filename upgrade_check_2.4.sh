@@ -337,7 +337,18 @@ fi
 
 # ---------- Tjenester ----------
 hdr "Tjenester"
-systemctl list-units --type=service --state=running --no-legend --plain | awk '{print $1}' | snap services-running
+# ssh.socket (Ubuntu 22.10+) lytter også når ssh.service er stoppet, f.eks. rett etter en
+# oppgradering av openssh-server. Det skal ikke vises som at SSH er borte.
+ssh_socket=0 ssh_socket_ports=''
+if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+  ssh_socket=1
+  ssh_socket_ports=$(systemctl show ssh.socket -p Listen 2>/dev/null | grep -oE ':[0-9]+ ' | tr -d ': ' | sort -u | xargs)
+fi
+# Utelatt: tjenester som startes ved behov og stopper seg selv etter kort tid
+{ systemctl list-units --type=service --state=running --no-legend --plain | awk '{print $1}' \
+    | grep -vE '^(systemd-(timedated|hostnamed|localed)|packagekit)\.service$'
+  (( ssh_socket )) && echo ssh.service
+} | snap services-running
 systemctl list-unit-files --type=service --state=enabled --no-legend | awk '{print $1}' | snap services-enabled
 systemctl list-units --state=failed --no-legend --plain | awk '{print $1}' | snap units-failed
 info "$(wc -l < "$S/services-running") tjenester kjører"
@@ -358,7 +369,8 @@ compare services-enabled "Aktiverte (enabled) tjenester" warn
 hdr "Lyttende TCP-porter"
 if have ss; then
   # Prosessnavnet hentes fra users:(("navn",...)) – også når navnet inneholder mellomrom
-  ss -Htlnp | awk '{p="-"; if (match($0, /users:\(\("[^"]+"/)) p=substr($0, RSTART+9, RLENGTH-10); print $4" "p}' | snap ports
+  ss -Htlnp | awk -v sshports=" $ssh_socket_ports " '{p="-"; if (match($0, /users:\(\("[^"]+"/)) p=substr($0, RSTART+9, RLENGTH-10)
+      n=$4; sub(/.*:/, "", n); if (p=="systemd" && index(sshports, " " n " ")) p="sshd"; print $4" "p}' | snap ports
   info "$(wc -l < "$S/ports") lyttende adresser/porter"
   compare ports "Lyttende porter" fail
 else

@@ -22,7 +22,7 @@ TIMER=/etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf
 SSHD=/etc/ssh/sshd_config.d/00-hardening.conf
 
 echo "== Preparing ($PRETTY_NAME)"
-apt-get update -qq && apt-get install -y -qq sshpass openssh-client >/dev/null 2>&1
+apt-get update -qq && apt-get install -y -qq sshpass openssh-client nftables >/dev/null 2>&1
 id testadm &>/dev/null || useradd -m -s /bin/bash -G sudo testadm
 PW='Lang-Test8setning'
 echo "testadm:$PW" | chpasswd
@@ -47,7 +47,7 @@ t  "exit code 0" test "$rc" -eq 0
 for i in 1 2 3 4 5 6 7 8; do t "step $i reported" grep -qE "^ \[$i\].*: [A-Z]" "$T/run1"; done
 tn "no step failed or was skipped" grep -qE '^ \[[1-8]\].*(FAILED|WARNINGS|Skipped|NOT )' "$T/run1"
 tn "OS is recognised" grep -q 'does not identify\|is not supported' "$T/run1"
-if (( FAILED )); then grep -E '^\[!\]|TIMEOUT|^E:' "$T/run1"; fi
+if (( FAILED )); then grep -E -A5 '^\[!\]|TIMEOUT|^E:' "$T/run1"; fi
 
 echo "== Hardening: does it work?"
 sshd -T >"$T/sshd" 2>/dev/null
@@ -141,6 +141,17 @@ t  "post lists the changed package" grep -q '^testpakke 1 2' "$UPGRADE_STATE_DIR
 tn "no script errors"          grep -E 'command not found|syntax error|unbound variable' "$T/u2"
 [[ $rc -le 1 ]] || show "$T/u2" 60
 rm /etc/apt/sources.list.d/test.list; apt-get update -qq
+login "$PW" testadm >/dev/null 2>&1; timedatectl >/dev/null 2>&1
+"${UPG[0]}" pre >"$T/u3" 2>&1
+systemctl stop systemd-timedated.service 2>/dev/null
+if systemctl is-active --quiet ssh.socket; then systemctl stop ssh.service; fi
+"${UPG[0]}" post >"$T/u3" 2>&1
+tn "idle ssh.service (socket) and timedated are not errors" grep -q 'FEIL' "$T/u3"
+grep -A3 FEIL "$T/u3"
+systemctl stop cron.service; "${UPG[0]}" post >"$T/u3" 2>&1; rc=$?
+t  "stopped service is an error" test "$rc" -eq 2
+t  "stopped service is named"    grep -q '^ *cron.service$' "$T/u3"
+systemctl start cron.service
 
 echo "== incident_triage"
 triage() { rm -rf "$T/ir"; "${TRI[0]}" -o "$T/ir" >"$T/tri.out" 2>&1; cat "$T"/ir/ir_*/00_FINDINGS.txt >"$T/find"; }
