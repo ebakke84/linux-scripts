@@ -193,7 +193,6 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 - Automatiske oppdateringer ble meldt som avslått selv om de var på.
 - Fail2Ban alene, eller rester etter en avslått UFW, ble regnet som aktiv brannmur, slik at funnet «No active host firewall found» uteble.
 - Fail2Ban sin nftables-tabell er ute av baseline, så nye utestengelser vises ikke lenger som endringer.
-- Programmer i `sbin` ble ikke funnet etter `su` uten `-` på Debian.
 
 > Første kjøring etter oppgradering fra v3.3 kan vise noen endrede `nftables`-linjer.
 

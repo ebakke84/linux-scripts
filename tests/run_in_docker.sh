@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs tests/system_test.sh in a container with systemd: tests/run_in_docker.sh debian:13
+# Runs tests/system_test.sh in a container with systemd: tests/run_in_docker.sh ubuntu:24.04
 set -euo pipefail
 image=${1:?usage: $0 IMAGE}
 root=$(cd "$(dirname "$0")/.." && pwd)

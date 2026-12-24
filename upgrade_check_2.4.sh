@@ -11,7 +11,6 @@
 #
 # Exit-kode: 0 = alt ok, 1 = advarsler, 2 = feil, 64 = feil bruk
 set -uo pipefail
-export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"   # mangler etter 'su' uten '-' på Debian
 export LC_ALL=C   # stabil sortering for comm/join og forutsigbar (engelsk) verktøy-output
 
 SCRIPT_VERSION=2.4

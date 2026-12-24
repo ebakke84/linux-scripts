@@ -196,7 +196,6 @@ Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.4.s
 - Ctrl+D på «Fortsett?» ble tolket som standardsvaret, som kunne være ja.
 - `ssh.service` og port 22 ble meldt som borte (FEIL) etter oppgradering av `openssh-server` på systemer med `ssh.socket`.
 - «apt-listene er eldre enn 24 t» kunne vises selv om listene var ferske.
-- Programmer i `sbin` ble ikke funnet etter `su` uten `-` på Debian.
 
 ## Endringer fra v2.2
 

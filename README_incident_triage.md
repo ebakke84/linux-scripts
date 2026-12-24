@@ -158,7 +158,6 @@ Loggingen stoppes før arkivet lages, så `00_collection_log.txt` i arkivet er k
 
 **Rettet**
 - Vanlige pakkeoppdateringer ga mange falske HIGH- og MEDIUM-funn. En nyinstallert server fikk 16–17 HIGH for `sudo`, `passwd` o.l. Umodifiserte pakkefiler samles nå i ett LOW-funn.
-- Programmer i `sbin` ble ikke funnet etter `su` uten `-` på Debian.
 
 ### v1.2
 

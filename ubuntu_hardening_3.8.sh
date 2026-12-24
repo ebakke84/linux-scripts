@@ -2,7 +2,6 @@
 # ==============================================================================
 #  UBUNTU HARDENING SCRIPT v3.8
 #  Description: Interactive, modular hardening for Ubuntu 20.04, 22.04, 24.04, 26.04 LTS
-#               and Debian 12, 13
 #
 #  Notes:
 #   - SSH password authentication is intentionally KEPT. Brute-force protection
@@ -26,9 +25,6 @@ if [[ $EUID -ne 0 ]]; then
     echo "This script must be run as root (sudo)."
     exit 1
 fi
-
-# 'su' without '-' on Debian keeps the user's PATH, without the sbin directories
-export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 # No 'set -e': errors are handled per step so a single failure never leaves
 # the system half-configured (e.g. firewall reset but not re-enabled).
@@ -291,9 +287,9 @@ valid_port_spec() {
 #  ENVIRONMENT DETECTION
 # ------------------------------------------------------------------------------
 OS_ID=$(. /etc/os-release 2>/dev/null && echo "${ID:-unknown}")
-OS_VER=$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID:-unknown}")
-OS_MAJOR="${OS_VER%%.*}"
-[[ $OS_MAJOR =~ ^[0-9]+$ ]] || OS_MAJOR=0       # e.g. Debian testing has no VERSION_ID
+UBUNTU_VER=$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID:-unknown}")
+UBUNTU_MAJOR="${UBUNTU_VER%%.*}"
+[[ $UBUNTU_MAJOR =~ ^[0-9]+$ ]] || UBUNTU_MAJOR=0
 
 IN_SSH=0
 ssh_client_ip >/dev/null && IN_SSH=1
@@ -306,17 +302,17 @@ export DEBIAN_FRONTEND=noninteractive
 APT_OPTS=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 echo "======================================================="
-echo "       UBUNTU/DEBIAN HARDENING SCRIPT v${SCRIPT_VERSION}"
-echo "       Detected OS : ${OS_ID^} $OS_VER"
+echo "       UBUNTU HARDENING SCRIPT v${SCRIPT_VERSION}"
+echo "       Detected OS : ${OS_ID^} $UBUNTU_VER"
 echo "       Log file    : $LOG_FILE"
 echo "       Backups     : $BACKUP_DIR"
 echo "======================================================="
 
-if [[ $OS_ID != "ubuntu" && $OS_ID != "debian" ]]; then
-    warn "This system does not identify as Ubuntu or Debian."
+if [[ $OS_ID != "ubuntu" ]]; then
+    warn "This system does not identify as Ubuntu."
     ask_yes "Continue anyway?" n || exit 1
-elif [[ ($OS_ID == "ubuntu" && $OS_MAJOR -gt 0 && $OS_MAJOR -lt 20) || ($OS_ID == "debian" && $OS_MAJOR -gt 0 && $OS_MAJOR -lt 12) ]]; then
-    warn "${OS_ID^} $OS_VER is not supported by this script."
+elif (( UBUNTU_MAJOR > 0 && UBUNTU_MAJOR < 20 )); then
+    warn "Ubuntu $UBUNTU_VER is not supported by this script."
     ask_yes "Continue anyway?" n || exit 1
 fi
 
@@ -384,16 +380,10 @@ if ask_yes "Execute step 2?" y; then
             rt=$(normalize_time "$rt") && reboot_time=$rt
         fi
 
-        if [[ $OS_ID == "debian" ]]; then
-            # The kernel hook in unattended-upgrades creates /var/run/reboot-required
-            s2="security + point releases"
-            echo "  By default SECURITY updates and stable point releases are installed automatically."
-        else
-            # update-notifier-common creates /var/run/reboot-required after kernel updates
-            apt_install update-notifier-common >/dev/null 2>&1 || warn "Could not install update-notifier-common."
-            s2="security"
-            echo "  By default only SECURITY updates are installed automatically."
-        fi
+        # update-notifier-common creates /var/run/reboot-required after kernel updates
+        apt_install update-notifier-common >/dev/null 2>&1 || warn "Could not install update-notifier-common."
+
+        echo "  By default only SECURITY updates are installed automatically."
         include_updates=0
         ask_yes "  -> Also install regular bug-fix updates (-updates) automatically?" "$prev_updates" && include_updates=1
 
@@ -441,15 +431,7 @@ Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
 Unattended-Upgrade::Automatic-Reboot-Time "${reboot_time}";
 Unattended-Upgrade::SyslogEnable "true";
 EOF
-        if (( include_updates )) && [[ $OS_ID == "debian" ]]; then
-            # Debian: the archive name is 'stable-updates', only the codename is 'trixie-updates'
-            cat >> "$UU_CONF" <<'EOF'
-// Also allow regular bug-fix updates
-Unattended-Upgrade::Origins-Pattern {
-    "origin=Debian,codename=${distro_codename}-updates";
-};
-EOF
-        elif (( include_updates )); then
+        if (( include_updates )); then
             cat >> "$UU_CONF" <<'EOF'
 // Also allow regular bug-fix updates
 Unattended-Upgrade::Allowed-Origins {
@@ -511,6 +493,7 @@ EOF
             uu_ok=0
         fi
 
+        s2="security"
         (( include_updates )) && s2+=" + updates"
         if (( auto_reboot )); then s2+=", auto reboot ${reboot_time}"; else s2+=", no auto reboot"; fi
         if (( uu_ok )); then
@@ -612,12 +595,6 @@ fi
 # ==============================================================================
 header "STEP 4: SSH configuration (password authentication is kept)"
 echo "Disables root login, limits login attempts/time and drops dead sessions."
-
-# Debian installs without sudo when root got a password in the installer
-if ! command -v sudo &>/dev/null; then
-    warn "sudo is not installed. Without it, admin users need the root password (su) after root login over SSH is disabled."
-    ask_yes "Install sudo?" y && { apt_install sudo || warn "Could not install sudo."; }
-fi
 
 do_ssh=0
 ADMIN_USERS=$(get_admin_users)
@@ -1092,9 +1069,9 @@ fi
 
 echo ""
 echo "======================================================="
-echo "       EXECUTION SUMMARY - UBUNTU/DEBIAN HARDENING v${SCRIPT_VERSION}"
+echo "       EXECUTION SUMMARY - UBUNTU HARDENING v${SCRIPT_VERSION}"
 echo "======================================================="
-echo " Target OS          : ${OS_ID^} $OS_VER"
+echo " Target OS          : ${OS_ID^} $UBUNTU_VER"
 echo "-------------------------------------------------------"
 for i in 1 2 3 4 5 6 7 8; do
     echo " [$i] ${LABELS[$i]}: ${STATUS[$i]}"

@@ -56,7 +56,6 @@ shopt -s nullglob
 # Non-interactive: with nullglob an empty glob leaves e.g. 'grep pattern' without
 # file arguments, and it would then wait for input from the terminal
 exec </dev/null
-export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"   # missing after 'su' without '-' on Debian
 export LC_ALL=C          # stable sorting and parseable command output
 
 HOST=$(hostname -s 2>/dev/null || hostname)
