@@ -34,7 +34,7 @@ Typisk kjøretid er under ett minutt. Pakkekontrollen på RHEL (`rpm -Va`) kan t
 **Anbefalt rekkefølge med de andre skriptene:**
 
 ```
-netsetup_2.1.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
+netsetup_2.2.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
 ```
 
 Den første rapporten viser hva som må tas hensyn til før herding (porter i bruk, nøkler, tjenester). Den andre bekrefter resultatet, og endringslisten viser nøyaktig hva herdingen endret.
