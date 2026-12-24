@@ -1,10 +1,10 @@
-# Server Audit Script v3.3
+# Server Audit Script v3.4
 
 Skript for å kartlegge en Linux-server: hvem som har tilgang, hva som kjører, hva som skjer automatisk og hva som er endret utenom pakkesystemet. Skriptet **endrer ingenting** på serveren. Hver kjøring lagrer en baseline, og neste kjøring viser hva som har endret seg siden sist.
 
 **Støttede systemer:** Ubuntu/Debian og RHEL-familien (RHEL, Rocky, Alma, CentOS Stream)
 
-> **Bruk:** Overta en ukjent server, dokumentere før og etter herding, oppdage avdrift over tid, planlegge migrering, og som dokumentasjon ved revisjon. Ved mistanke om innbrudd: bruk `incident_triage_1.2.sh` i stedet.
+> **Bruk:** Overta en ukjent server, dokumentere før og etter herding, oppdage avdrift over tid, planlegge migrering, og som dokumentasjon ved revisjon. Ved mistanke om innbrudd: bruk `incident_triage_1.3.sh` i stedet.
 
 ---
 
@@ -25,8 +25,8 @@ Skript for å kartlegge en Linux-server: hvem som har tilgang, hva som kjører, 
 ## Rask start
 
 ```bash
-chmod +x audit_server_3.3.sh
-sudo ./audit_server_3.3.sh
+chmod +x audit_server_3.4.sh
+sudo ./audit_server_3.4.sh
 ```
 
 Typisk kjøretid er under ett minutt. Pakkekontrollen på RHEL (`rpm -Va`) kan ta flere minutter. Bruk `-f` for å hoppe over den. Log4j-skanningen tar lengre tid på servere med mange Java-applikasjoner. Bruk `-j` for å hoppe over den.
@@ -34,7 +34,7 @@ Typisk kjøretid er under ett minutt. Pakkekontrollen på RHEL (`rpm -Va`) kan t
 **Anbefalt rekkefølge med de andre skriptene:**
 
 ```
-netsetup_2.2.sh  →  audit_server_3.3.sh  →  ubuntu_hardening_3.7.sh  →  audit_server_3.3.sh
+netsetup_2.2.sh  →  audit_server_3.4.sh  →  ubuntu_hardening_3.8.sh  →  audit_server_3.4.sh
 ```
 
 Den første rapporten viser hva som må tas hensyn til før herding (porter i bruk, nøkler, tjenester). Den andre bekrefter resultatet, og endringslisten viser nøyaktig hva herdingen endret.
@@ -150,7 +150,7 @@ Neste kjøring sammenligner automatisk med forrige baseline for samme vertsnavn:
 Planlagt kjøring, f.eks. ukentlig fra `/etc/cron.d/server-audit`:
 
 ```
-30 6 * * 1 root /usr/local/sbin/audit_server_3.3.sh -f >/dev/null 2>&1
+30 6 * * 1 root /usr/local/sbin/audit_server_3.4.sh -f >/dev/null 2>&1
 ```
 
 ---
@@ -171,6 +171,8 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 
 ## Viktige merknader
 
+**Brannmur.** Fail2Ban og sshguard er utestengelseslister, ikke en brannmur, og teller ikke. Det samme gjelder restene etter en UFW som er slått av. Finnes det ingen andre regler for innkommende trafikk, meldes det som funn.
+
 **Oppdateringslisten er ikke ferskere enn pakkelistene.** Skriptet kontakter ikke nettet: på Ubuntu/Debian oppdateres ikke apt-listene, og på RHEL brukes bare dnf/yum sin hurtigbuffer (`-C`). Kjør `sudo apt update` eller `sudo dnf makecache` først for ferske tall.
 
 **Endrede pakkefiler er ikke alltid manipulering.** Noen pakker endrer egne filer etter installasjon (f.eks. CA-bundles). Sjekk funnet, men ikke konkluder ut fra det alene.
@@ -179,11 +181,20 @@ Det eneste skriptet ellers oppretter er `/run/sshd` hvis den mangler (kreves av 
 
 **Java i containere** (`/var/lib/docker`) og på nettverksdisker skannes ikke. Skann container-images separat.
 
-**Ved mistanke om innbrudd** er denne rapporten ikke nok. Bruk `incident_triage_1.2.sh`, som sikrer bevis i riktig rekkefølge.
+**Ved mistanke om innbrudd** er denne rapporten ikke nok. Bruk `incident_triage_1.3.sh`, som sikrer bevis i riktig rekkefølge.
 
 ---
 
 ## Endringslogg
+
+### v3.4
+
+**Rettet**
+- Automatiske oppdateringer ble meldt som avslått selv om de var på.
+- Fail2Ban alene, eller rester etter en avslått UFW, ble regnet som aktiv brannmur, slik at funnet «No active host firewall found» uteble.
+- Fail2Ban sin nftables-tabell er ute av baseline, så nye utestengelser vises ikke lenger som endringer.
+
+> Første kjøring etter oppgradering fra v3.3 kan vise noen endrede `nftables`-linjer.
 
 ### v3.3
 

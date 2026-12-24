@@ -1,4 +1,4 @@
-# Upgrade Check Script v2.3
+# Upgrade Check Script v2.4
 
 Skript som tar et **øyeblikksbilde av serveren før og etter en oppgradering** (`apt upgrade`, `apt full-upgrade` eller `do-release-upgrade`) og viser hva som har endret seg eller sluttet å virke: tjenester, porter, konfigtester, moduler, pakker, konfigfiler og mer.
 
@@ -17,6 +17,7 @@ Skriptet støtter både **manuell, skrivebeskyttet bruk** (`pre` / `post`) og **
 - [Resultatet](#resultatet)
 - [Typiske funn og hva du gjør](#typiske-funn-og-hva-du-gjør)
 - [Begrensninger](#begrensninger)
+- [Endringer fra v2.3](#endringer-fra-v23)
 - [Endringer fra v2.2](#endringer-fra-v22)
 - [Endringer fra v2.1](#endringer-fra-v21)
 - [Endringer fra v2.0](#endringer-fra-v20)
@@ -29,26 +30,26 @@ Skriptet støtter både **manuell, skrivebeskyttet bruk** (`pre` / `post`) og **
 **Automatisert (anbefalt for vanlig patching):**
 
 ```bash
-sudo ./upgrade_check_2.3.sh upgrade      https://localhost/    # pre → apt upgrade → post
-sudo ./upgrade_check_2.3.sh full-upgrade https://localhost/    # pre → apt full-upgrade → post
-sudo ./upgrade_check_2.3.sh upgrade -y   https://localhost/    # uten bekreftelsesspørsmål
+sudo ./upgrade_check_2.4.sh upgrade      https://localhost/    # pre → apt upgrade → post
+sudo ./upgrade_check_2.4.sh full-upgrade https://localhost/    # pre → apt full-upgrade → post
+sudo ./upgrade_check_2.4.sh upgrade -y   https://localhost/    # uten bekreftelsesspørsmål
 ```
 
 Krever oppgraderingen omstart, rebooter du og kjører `post` én gang til etterpå:
 
 ```bash
 sudo reboot
-sudo ./upgrade_check_2.3.sh post https://localhost/
+sudo ./upgrade_check_2.4.sh post https://localhost/
 ```
 
 **Manuell / skrivebeskyttet (f.eks. ved `do-release-upgrade` eller når du vil kjøre apt selv):**
 
 ```bash
-sudo ./upgrade_check_2.3.sh pre  https://localhost/          # før oppgradering
+sudo ./upgrade_check_2.4.sh pre  https://localhost/          # før oppgradering
 sudo apt update && sudo apt upgrade
-sudo ./upgrade_check_2.3.sh post https://localhost/          # rett etter
+sudo ./upgrade_check_2.4.sh post https://localhost/          # rett etter
 sudo reboot
-sudo ./upgrade_check_2.3.sh post https://localhost/          # etter reboot
+sudo ./upgrade_check_2.4.sh post https://localhost/          # etter reboot
 ```
 
 | Argument | Betydning |
@@ -65,6 +66,8 @@ sudo ./upgrade_check_2.3.sh post https://localhost/          # etter reboot
 | `$UPGRADE_STATE_DIR/urls` | Faste URL-er, én per linje (`#` = kommentar). Mellomrom og Windows-linjeskift fjernes |
 
 Kjøretid for `pre`/`post` er normalt noen sekunder.
+
+**Brutt SSH-forbindelse:** Når oppgraderingen har startet, fullføres både den og `post`, selv om forbindelsen faller ut. Resultatet ligger i loggene i `$UPGRADE_STATE_DIR`. Før det punktet stopper skriptet uten å endre noe.
 
 ---
 
@@ -128,7 +131,7 @@ Konfigtester og komponenter hoppes over automatisk hvis programmet ikke er insta
 | 2 | Feil (i `pre`, `apt-get` eller `post`) |
 | 64 | Feil bruk (feil argument, ikke root, eller ikke-interaktiv `upgrade` uten `-y`) |
 
-Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.3.sh post || mail ...` eller `upgrade_check_2.3.sh upgrade -y || mail ...`.
+Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.4.sh post || mail ...` eller `upgrade_check_2.4.sh upgrade -y || mail ...`.
 
 ---
 
@@ -179,11 +182,20 @@ Exit-koden gjør skriptet brukbart i automatisering, f.eks. `upgrade_check_2.3.s
 - **Fjernede pakker** er ofte tilsiktet ved release-oppgradering. Listen viser hva som skjedde, ikke at noe er galt.
 - **Journalfeil** vises som INFO, siden mange servere har noen ufarlige feilmeldinger ved oppstart. Se gjennom dem uansett.
 - **JVM-stier i oppstartsfiler:** utkommenterte linjer (`#` eller `;`) teller ikke, så eksempler som `#JAVA_HOME=...` i `/etc/default/tomcat9` gir ikke falsk FEIL.
-- **Java:** truststore-sjekken leser `/etc/ssl/certs/java/cacerts` med standardpassordet `changeit` og krever `keytool`. Algoritmesjekken ser bare på standard-JVM-en; JVM-er som følger med applikasjoner (f.eks. i `/opt`) oppdateres ikke av apt og sjekkes av `audit_server_3.3.sh`.
+- **Java:** truststore-sjekken leser `/etc/ssl/certs/java/cacerts` med standardpassordet `changeit` og krever `keytool`. Algoritmesjekken ser bare på standard-JVM-en; JVM-er som følger med applikasjoner (f.eks. i `/opt`) oppdateres ikke av apt og sjekkes av `audit_server_3.4.sh`.
 - **Uten systemd** (containere, WSL uten systemd) blir tjenestesjekkene tomme.
+- **SSH med `ssh.socket`** (Ubuntu 22.10+) regnes som kjørende så lenge socketen er aktiv. Tjenester som startes ved behov og stopper seg selv (`systemd-timedated`, `-hostnamed`, `-localed`, `packagekit`) sammenlignes ikke.
 - Skriptet oppretter `/run/sshd` hvis den mangler (kreves av `sshd -t` ved socket-aktivering). Den ligger i minnet og påvirker ikke disken.
 
 ---
+
+## Endringer fra v2.3
+
+- **Viktig:** Startet som `bash upgrade_check_2.3.sh upgrade` kjørte verken `pre` eller `post`, men pakkene ble likevel oppgradert og exit-koden var 0. Nå kjøres begge, og oppgraderingen avbrytes hvis `pre` ikke ble fullført.
+- Brutt SSH-forbindelse under oppgraderingen stoppet skriptet før `post`.
+- Ctrl+D på «Fortsett?» ble tolket som standardsvaret, som kunne være ja.
+- `ssh.service` og port 22 ble meldt som borte (FEIL) etter oppgradering av `openssh-server` på systemer med `ssh.socket`.
+- «apt-listene er eldre enn 24 t» kunne vises selv om listene var ferske.
 
 ## Endringer fra v2.2
 

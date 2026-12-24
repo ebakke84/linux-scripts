@@ -231,7 +231,7 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 
 **Gateway-ping feiler.** Noen rutere og brannmurer svarer ikke på ping. Det gir en advarsel, men er ikke nødvendigvis en feil. Sjekk DNS-testen og om du når andre maskiner.
 
-**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.7.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
+**Rekkefølge med hardening-scriptet.** Kjør nettverksoppsettet først, deretter `ubuntu_hardening_3.8.sh`. Da får UFW og Fail2Ban riktig nettverk og SSH-port fra start.
 
 **v1.** Servere som har kjørt v1 kan ha `/etc/netplan/99-custom-net.yaml` og mappen `/etc/netplan/backup/`. v2 oppdager `99-custom-net.yaml` hvis den konfigurerer samme kort og tilbyr å fjerne den. Mappen `backup/` røres ikke og kan slettes manuelt når du ikke trenger den.
 

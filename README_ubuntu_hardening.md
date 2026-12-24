@@ -1,4 +1,4 @@
-# Ubuntu Hardening Script v3.7
+# Ubuntu Hardening Script v3.8
 
 Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-servere. Hvert steg er valgfritt, alle endrede filer tas backup av, og alt logges.
 
@@ -26,11 +26,15 @@ Interaktivt, modulært skript for grunnleggende sikkerhetsherding av Ubuntu-serv
 ## Rask start
 
 ```bash
-chmod +x ubuntu_hardening_3.7.sh
-sudo ./ubuntu_hardening_3.7.sh
+chmod +x ubuntu_hardening_3.8.sh
+sudo ./ubuntu_hardening_3.8.sh
 ```
 
-Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`.
+Skriptet spør før hvert steg. Svar `y`, `yes`, `j` eller `ja` (store og små bokstaver godtas). Trykker du bare Enter, brukes standardvalget som vises i klammer, f.eks. `[Y/n]`. Ctrl+D regnes aldri som et svar, men stopper skriptet.
+
+**Kjøre på nytt:** Skriptet kan trygt kjøres flere ganger. Hvitelisten i Fail2Ban, `AllowGroups` og valgene for automatiske oppdateringer fra forrige kjøring er standardvalg. Skriv `none` for å fjerne hvitelisten eller `AllowGroups`.
+
+**Brutt SSH-forbindelse:** Steget som pågår fullføres, og skriptet stopper ved neste spørsmål. Kjør det på nytt for resten.
 
 ---
 
@@ -240,7 +244,7 @@ Hvis Fail2Ban-jailen er satt opp, vises også en egen Fail2Ban-seksjon med det d
 | `/var/log/ubuntu-hardening.log` | Logg for alle kjøringer (kun root, `600`) |
 | `/root/hardening-backup-<tidsstempel>/` | Backup av alt som endres |
 
-Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.7`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
+Alle filer skriptet oppretter er merket med `Managed by Ubuntu Hardening Script v3.8`. Skriptet endrer **ikke** `/etc/fstab` eller distribusjonens `50unattended-upgrades`.
 
 ---
 
@@ -262,7 +266,7 @@ sudo shutdown -c
 
 # SSH (drop-in)
 sudo rm /etc/ssh/sshd_config.d/00-hardening.conf
-sudo cp -a $B/etc/ssh/sshd_config.d/* /etc/ssh/sshd_config.d/ 2>/dev/null
+sudo cp -a $B/etc/ssh/sshd_config.d/. /etc/ssh/sshd_config.d/ 2>/dev/null
 sudo sshd -t && sudo systemctl reload ssh
 
 # Fail2Ban
@@ -326,6 +330,19 @@ Vurder også TOTP-2FA (`libpam-google-authenticator`) i tillegg til passord.
 ---
 
 ## Endringslogg
+
+### v3.8
+
+**Nytt**
+- Tidligere valg er standard når skriptet kjøres på nytt: hviteliste, `AllowGroups`, `-updates`, automatisk reboot og tidspunkt.
+
+**Rettet**
+- Lukket input (Ctrl+D, brutt forbindelse) ble tolket som standardsvar, så nesten alle stegene ble kjørt.
+- Hvitelisten i Fail2Ban og `AllowGroups` ble nullstilt når skriptet ble kjørt på nytt med bare Enter.
+- SSH-sesjonen ble ikke oppdaget gjennom `sudo` på Ubuntu 26.04, så sperren mot å stenge SSH ute uteble.
+- Brutt SSH-forbindelse kunne stoppe skriptet midt i et steg.
+- Steg 6 ga «WARNINGS» på Ubuntu 20.04 og 22.04 på grunn av distribusjonens egne sysctl-filer. Nå kontrolleres det at skriptets egne verdier faktisk gjelder, og overstyrte verdier meldes.
+- Kommandoen for å gjenopprette SSH-filer fra backup i denne README-en virket ikke for vanlige brukere.
 
 ### v3.7
 

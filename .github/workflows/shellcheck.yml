@@ -19,7 +19,7 @@ jobs:
           shellcheck -S error *.sh
 
       - name: ShellCheck (warnings also fail the build)
-        run: shellcheck -S warning *.sh
+        run: shellcheck -S warning *.sh tests/*.sh
 
   smoke-test:
     runs-on: ubuntu-latest
@@ -54,3 +54,16 @@ jobs:
           echo "post exit code: $rc"
           test "$rc" -le 1
 
+  # Runs the scripts for real in containers with systemd (not netsetup: it needs its own network)
+  system-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System test
+        run: tests/run_in_docker.sh ${{ matrix.image }}
