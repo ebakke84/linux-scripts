@@ -131,7 +131,7 @@ Etter at ny konfigurasjon er aktivert, har du **120 sekunder** på å bekrefte:
 
 **Typisk scenario over SSH:** Du bytter IP på kortet du er koblet til via. Sesjonen faller ut. Koble til på den *nye* IP-en og kjør `sudo touch /run/netsetup-confirm`. Kommer du ikke inn, venter du 120 sekunder og kobler til på den gamle IP-en igjen.
 
-Skriptet ignorerer at SSH-sesjonen faller ut i denne fasen, slik at tilbakerullingen fortsatt skjer. Dette er testet med `sudo` på Ubuntu 24.04. `tmux`/`screen` eller konsoll er likevel tryggest. Tilbakerullingen virker ikke hvis serveren mister strømmen eller skriptet drepes med `kill -9`.
+Skriptet ignorerer at SSH-sesjonen faller ut i denne fasen, slik at tilbakerullingen fortsatt skjer. Dette er testet med `sudo` på Ubuntu 24.04 og 26.04. `tmux`/`screen` eller konsoll er likevel tryggest. Tilbakerullingen virker ikke hvis serveren mister strømmen eller skriptet drepes med `kill -9`.
 
 Avslutningskoden er `0` når konfigurasjonen beholdes, og ulik `0` når den rulles tilbake.
 
@@ -265,6 +265,7 @@ sudo rm -f /etc/cloud/cloud.cfg.d/99-netsetup-hostname.cfg
 - Definisjoner med jokertegn (`match: {name: "en*"}`) eller driver ble ikke oppdaget, og kunne overstyre den nye konfigurasjonen.
 - Kort som får navnet sitt fra `set-name` kunne bytte navn ved reboot.
 - Kommandoene for å angre virket ikke for vanlige brukere, fordi `*.yaml` under `/root` ikke kunne ekspanderes.
+- SSH-sesjonen ble ikke oppdaget gjennom `sudo` på Ubuntu 26.04, så advarselen uteble.
 - Ctrl+D ble tolket som standardsvaret, og lukket input ga evig løkke.
 - Loopback-, multicast- og reserverte adresser ble godtatt.
 - Loggen var lesbar for alle, men kan inneholde hele netplan-filer.

@@ -544,21 +544,29 @@ print_summary() {
 OS_ID=$(. /etc/os-release 2>/dev/null && echo "${ID:-unknown}")
 UBUNTU_VER=$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID:-unknown}")
 
+# sudo removes SSH_CONNECTION, and 'who' knows no sessions on Ubuntu 26.04 (no utmp).
+# The login shell further up the process tree still has the variable.
+ssh_client_ip() {
+    local pid=$$ conn
+    while [[ $pid =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+        conn=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^SSH_CONNECTION=//p')
+        if [[ -n $conn ]]; then
+            echo "${conn%% *}"
+            return 0
+        fi
+        pid=$(awk '$1 == "PPid:" {print $2}' "/proc/$pid/status" 2>/dev/null)
+    done
+    who -m 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p' | grep .
+}
+
 IN_SSH=0
-if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]] || who -m 2>/dev/null | grep -q '('; then
-    IN_SSH=1
-fi
+client_ip=$(ssh_client_ip) && IN_SSH=1
 
 # Which interface carries the SSH session? (route back to the client)
 SSH_IFACE=""
-if (( IN_SSH )); then
-    client_ip="${SSH_CONNECTION:-}"
-    client_ip="${client_ip%% *}"
-    [[ -z $client_ip ]] && client_ip=$(who -m 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p')
-    if valid_ip_any "$client_ip"; then
-        SSH_IFACE=$(ip route get "$client_ip" 2>/dev/null \
-            | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
-    fi
+if (( IN_SSH )) && valid_ip_any "$client_ip"; then
+    SSH_IFACE=$(ip route get "$client_ip" 2>/dev/null \
+        | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
 fi
 
 RENDERER="networkd"
