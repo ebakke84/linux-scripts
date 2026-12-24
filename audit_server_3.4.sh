@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  SERVER AUDIT SCRIPT v3.3
+#  SERVER AUDIT SCRIPT v3.4
 #  Description: Read-only inventory of a Linux server (Debian/Ubuntu and the
 #               RHEL family: RHEL, Rocky, Alma, CentOS Stream).
 #               Access, SSH, network, firewall, Fail2Ban, scheduled jobs,
@@ -17,7 +17,7 @@
 #   - Output: /var/log/server-audit/   (change with -o DIR)
 # ==============================================================================
 
-SCRIPT_VERSION="3.3"
+SCRIPT_VERSION="3.4"
 OUT_DIR="/var/log/server-audit"
 DO_DIFF=1
 DO_VERIFY=1
@@ -56,6 +56,7 @@ shopt -s nullglob
 # Non-interactive: with nullglob an empty glob leaves e.g. 'grep pattern' without
 # file arguments, and it would then wait for input from the terminal
 exec </dev/null
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"   # missing after 'su' without '-' on Debian
 export LC_ALL=C          # stable sorting and parseable command output
 
 HOST=$(hostname -s 2>/dev/null || hostname)
@@ -322,6 +323,9 @@ fi
 
 sub "Firewall"
 FW_ACTIVE=0
+# Not a firewall by itself: ban lists (Fail2Ban, sshguard), and the empty chains that a
+# disabled UFW leaves behind until the next reboot
+NOT_FW_RE='-j (ufw6?-|f2b-|sshguard)'
 if have ufw; then
     ufw_st=$(ufw status verbose 2>/dev/null)
     echo "$ufw_st" | indent
@@ -337,7 +341,7 @@ if systemctl is-active --quiet firewalld 2>/dev/null; then
     firewall-cmd --list-all 2>/dev/null | sed 's/^[[:space:]]*//' | bl firewalld
 fi
 if (( ! FW_ACTIVE )) && have iptables; then
-    in_rules=$(iptables -S INPUT 2>/dev/null | grep -cE '^-A INPUT|^-P INPUT (DROP|REJECT)')
+    in_rules=$(iptables -S INPUT 2>/dev/null | grep -vE -e "$NOT_FW_RE" | grep -cE '^-A INPUT|^-P INPUT (DROP|REJECT)')
     if (( in_rules > 0 )); then
         FW_ACTIVE=1
         echo "    Custom iptables/nftables INPUT rules ($in_rules):"
@@ -349,10 +353,15 @@ if (( ! FW_ACTIVE )) && have nft; then
     # Native nftables (Debian 12, RHEL 9, Ubuntu 24.04 without ufw): rules or a drop
     # policy in any chain that hooks into input
     # -s (stateless): no packet/byte counters, so the baseline does not change on every run
-    nft_rules=$(nft -s list ruleset 2>/dev/null)
+    # Without the ban lists' own tables: their addresses would also change the baseline all the time
+    nft_rules=$(nft -s list ruleset 2>/dev/null | awk '
+        /^table /  { skip = ($3 ~ /^(f2b-|sshguard)/) }
+        !skip      { print }
+        /^}/       { skip = 0 }')
     nft_in=$(awk '/^[[:space:]]*chain /            { inchain = 1; hook = 0; next }
                   inchain && /hook input/          { hook = 1; if (/policy drop/) n++; next }
                   inchain && /^[[:space:]]*}/      { inchain = 0; hook = 0; next }
+                  hook && /jump (ufw6?-|f2b-|sshguard)/ { next }
                   hook && NF                       { n++ }
                   END                              { print n + 0 }' <<<"$nft_rules")
     if (( nft_in > 0 )); then
@@ -476,7 +485,11 @@ case $FAMILY in
         [[ -n $sim ]] && awk '{print "      " $2 " " $3 " " $4}' <<<"$sim" | head -n 25
         (( n_sec > 0 )) && finding "$n_sec pending security update(s)."
         dpkg-query -W -f='${Package}\n' 2>/dev/null | bl package
-        if apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"'; then
+        # No 'apt-config dump | grep -q' here: with pipefail that fails when grep stops reading early
+        uu_every=""
+        eval "$(apt-config shell uu_every APT::Periodic::Unattended-Upgrade 2>/dev/null)"
+        # Interval in days, or e.g. "12h"/"always"; 0 or unset = off
+        if [[ -n $uu_every && $uu_every != 0 ]] && have unattended-upgrade; then
             AUTO_UPD="on (unattended-upgrades)"
         else
             AUTO_UPD="off"
@@ -783,7 +796,7 @@ if have docker && docker info &>/dev/null; then
     echo "    Docker (all containers, incl. stopped):"
     docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null | sed 's/^/      /'
     docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | bl docker
-    if docker ps --format '{{.Ports}}' 2>/dev/null | grep -qE '0\.0\.0\.0:|\[::\]:|:::'; then
+    if grep -qE '0\.0\.0\.0:|\[::\]:|:::' <<<"$(docker ps --format '{{.Ports}}' 2>/dev/null)"; then
         finding "Docker publishes container ports on all interfaces - these bypass UFW/firewalld."
     fi
 fi

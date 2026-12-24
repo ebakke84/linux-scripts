@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  UBUNTU HARDENING SCRIPT v3.7
+#  UBUNTU HARDENING SCRIPT v3.8
 #  Description: Interactive, modular hardening for Ubuntu 20.04, 22.04, 24.04, 26.04 LTS
+#               and Debian 12, 13
 #
 #  Notes:
 #   - SSH password authentication is intentionally KEPT. Brute-force protection
 #     is handled by Fail2Ban, UFW rate limiting, sshd limits and password policy.
+#   - Safe to run again: trusted IPs, allowed SSH groups and the settings for
+#     automatic updates from the previous run are the defaults.
 #   - Every step is optional. Backups: /root/hardening-backup-<timestamp>/
 #   - Full log: /var/log/ubuntu-hardening.log
 #   - Keep your current SSH session open until you have verified a new login.
 # ==============================================================================
 
-SCRIPT_VERSION="3.7"
+SCRIPT_VERSION="3.8"
 MANAGED_TAG="# Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 MANAGED_TAG_APT="// Managed by Ubuntu Hardening Script v${SCRIPT_VERSION}"
 F2B_JAIL="/etc/fail2ban/jail.d/hardening-sshd.conf"
 UU_PERIODIC="/etc/apt/apt.conf.d/20auto-upgrades"
 UU_CONF="/etc/apt/apt.conf.d/52-hardening-unattended-upgrades"
 UU_TIMER_DROPIN="/etc/systemd/system/apt-daily-upgrade.timer.d/hardening.conf"
-TRUSTED_IPS=""
 
 if [[ $EUID -ne 0 ]]; then
     echo "This script must be run as root (sudo)."
     exit 1
 fi
+
+# 'su' without '-' on Debian keeps the user's PATH, without the sbin directories
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 # No 'set -e': errors are handled per step so a single failure never leaves
 # the system half-configured (e.g. firewall reset but not re-enabled).
@@ -36,8 +41,55 @@ mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
 
 # The log lists accounts, trusted IPs and firewall rules: root-only
 touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
-exec > >(tee -a "$LOG_FILE") 2>&1
-# Wait for tee at exit, so the end of the log is complete before the prompt returns
+# Copies stdin to the log and the terminal, like tee, but never waits for a terminal that
+# is gone. With sudo-rs (Ubuntu 26.04) the terminal stays open but unread after a dropped
+# SSH session, so tee, and then apt, would hang as soon as its buffer is full.
+log_writer() {  # log_writer FILE
+    if ! command -v python3 &>/dev/null; then
+        trap '' HUP PIPE INT TERM
+        exec tee --output-error=warn -a "$1"
+    fi
+    exec python3 -I -c '
+import os, select, signal, sys, time
+for s in (signal.SIGHUP, signal.SIGPIPE, signal.SIGINT, signal.SIGTERM):
+    signal.signal(s, signal.SIG_IGN)
+log = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+out, stalled = 1, False
+if os.isatty(1):
+    try:    # own file description: O_NONBLOCK must not affect other users of the terminal
+        out = os.open("/proc/self/fd/1", os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        pass
+while True:
+    data = os.read(0, 65536)
+    if not data:
+        break
+    rest = data
+    try:
+        while rest:
+            rest = rest[os.write(log, rest):]
+    except OSError:                 # e.g. disk full: go on without the log
+        pass
+    end = time.monotonic() + (0 if stalled else 15)
+    while data and out is not None:
+        try:
+            data = data[os.write(out, data):]
+            stalled = False
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                stalled = True      # skip this output, but try again with the next
+                break
+            select.select([], [out], [], 0.5)
+        except OSError:
+            out = None              # terminal is gone
+' "$1"
+}
+
+# If the SSH session drops, the current step is finished and the script then stops at the
+# next question (see ask_line).
+trap '' HUP
+exec > >(log_writer "$LOG_FILE") 2>&1
+# Wait for the log writer at exit, so the end of the log is complete before the prompt returns
 TEE_PID=$!
 trap 'exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
 
@@ -55,11 +107,41 @@ header() {
     echo "-------------------------------------------------------"
 }
 
+# Ctrl+D or closed input is never an answer: stop instead of using the defaults
+input_closed() {
+    echo ""
+    warn "Input closed - stopping. Steps already completed are kept (see $LOG_FILE)."
+    exit 1
+}
+
+# The shell (or sshd) that started this script, past sudo/su. It is gone after a dropped session.
+LAUNCHER=$PPID
+while [[ $(cat "/proc/$LAUNCHER/comm" 2>/dev/null) =~ ^(sudo|su)(-rs)?$ ]]; do
+    LAUNCHER=$(awk '$1 == "PPid:" {print $2}' "/proc/$LAUNCHER/status" 2>/dev/null)
+done
+[[ $LAUNCHER =~ ^[0-9]+$ ]] || LAUNCHER=0      # 0 = unknown (e.g. 'docker exec'): not checked
+
+# ask_line VARNAME "Prompt"  - read one line; stops the script if the input or session is gone
+ask_line() {
+    local __rc
+    printf '%s' "$2"
+    if [[ ! -t 0 ]]; then
+        read -r "$1" || input_closed
+        return 0
+    fi
+    while true; do
+        (( LAUNCHER <= 1 )) || [[ -d /proc/$LAUNCHER ]] || input_closed
+        read -r -t 5 "$1" && return 0
+        __rc=$?
+        (( __rc > 128 )) || input_closed      # > 128 = timeout: check the session and wait on
+    done
+}
+
 # ask_yes "Question" [y|n]  -> accepts y/yes/j/ja (any case); default when blank
 ask_yes() {
     local question="$1" default="${2:-n}" hint answer
     [[ $default == "y" ]] && hint="[Y/n]" || hint="[y/N]"
-    read -r -p "$question $hint: " answer
+    ask_line answer "$question $hint: "
     answer="${answer:-$default}"
     [[ "${answer,,}" =~ ^(y|yes|j|ja)$ ]]
 }
@@ -115,6 +197,30 @@ ensure_sshd_rundir() {
     mkdir -p /run/sshd && chmod 0755 /run/sshd
 }
 
+# Trusted IPs in the Fail2Ban jail from an earlier run (may span several lines)
+jail_trusted_ips() {
+    [[ -f $F2B_JAIL ]] || return 0
+    awk '/^ignoreip[[:space:]]*=/ { on = 1; sub(/^[^=]*=/, ""); print; next }
+         on && /^[[:space:]]+[^[:space:]#;]/ { print; next }
+         { on = 0 }' "$F2B_JAIL" | tr ', ' '\n\n' | grep -vxE '127\.0\.0\.1(/8)?|::1|[[:space:]]*' | xargs
+}
+
+# Client IP of the SSH session this script runs in; returns 1 if there is none.
+# sudo removes SSH_CONNECTION, and 'who' knows no sessions on Ubuntu 26.04 (no utmp),
+# but the login shell further up the process tree still has the variable.
+ssh_client_ip() {
+    local pid=$$ conn
+    while [[ $pid =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+        conn=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n 's/^SSH_CONNECTION=//p')
+        if [[ -n $conn ]]; then
+            echo "${conn%% *}"
+            return 0
+        fi
+        pid=$(awk '$1 == "PPid:" {print $2}' "/proc/$pid/status" 2>/dev/null)
+    done
+    who -m 2>/dev/null | sed -n 's/.*(\([^)]*\)).*/\1/p' | grep .
+}
+
 get_ssh_ports() {
     local ports=""
     if command -v sshd &>/dev/null; then
@@ -136,7 +242,7 @@ timesync_service() {
 }
 
 docker_present() {
-    command -v docker &>/dev/null || systemctl list-unit-files docker.service 2>/dev/null | grep -q '^docker\.service'
+    command -v docker &>/dev/null || grep -q '^docker\.service' <<<"$(systemctl list-unit-files docker.service 2>/dev/null)"
 }
 
 reload_ssh() {
@@ -185,14 +291,12 @@ valid_port_spec() {
 #  ENVIRONMENT DETECTION
 # ------------------------------------------------------------------------------
 OS_ID=$(. /etc/os-release 2>/dev/null && echo "${ID:-unknown}")
-UBUNTU_VER=$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID:-unknown}")
-UBUNTU_MAJOR="${UBUNTU_VER%%.*}"
-[[ $UBUNTU_MAJOR =~ ^[0-9]+$ ]] || UBUNTU_MAJOR=0
+OS_VER=$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID:-unknown}")
+OS_MAJOR="${OS_VER%%.*}"
+[[ $OS_MAJOR =~ ^[0-9]+$ ]] || OS_MAJOR=0       # e.g. Debian testing has no VERSION_ID
 
 IN_SSH=0
-if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]] || who -m 2>/dev/null | grep -q '('; then
-    IN_SSH=1
-fi
+ssh_client_ip >/dev/null && IN_SSH=1
 ADMIN_USER="${SUDO_USER:-root}"
 
 declare -A STATUS
@@ -202,17 +306,17 @@ export DEBIAN_FRONTEND=noninteractive
 APT_OPTS=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 echo "======================================================="
-echo "       UBUNTU HARDENING SCRIPT v${SCRIPT_VERSION}"
-echo "       Detected OS : ${OS_ID^} $UBUNTU_VER"
+echo "       UBUNTU/DEBIAN HARDENING SCRIPT v${SCRIPT_VERSION}"
+echo "       Detected OS : ${OS_ID^} $OS_VER"
 echo "       Log file    : $LOG_FILE"
 echo "       Backups     : $BACKUP_DIR"
 echo "======================================================="
 
-if [[ $OS_ID != "ubuntu" ]]; then
-    warn "This system does not identify as Ubuntu."
+if [[ $OS_ID != "ubuntu" && $OS_ID != "debian" ]]; then
+    warn "This system does not identify as Ubuntu or Debian."
     ask_yes "Continue anyway?" n || exit 1
-elif (( UBUNTU_MAJOR > 0 && UBUNTU_MAJOR < 20 )); then
-    warn "Ubuntu $UBUNTU_VER is not supported by this script."
+elif [[ ($OS_ID == "ubuntu" && $OS_MAJOR -gt 0 && $OS_MAJOR -lt 20) || ($OS_ID == "debian" && $OS_MAJOR -gt 0 && $OS_MAJOR -lt 12) ]]; then
+    warn "${OS_ID^} $OS_VER is not supported by this script."
     ask_yes "Continue anyway?" n || exit 1
 fi
 
@@ -249,7 +353,7 @@ if ask_yes "Execute step 1?" y; then
             s1+=", time sync FAILED"
         fi
     else
-        if ! systemctl list-unit-files systemd-timesyncd.service 2>/dev/null | grep -q timesyncd; then
+        if ! grep -q timesyncd <<<"$(systemctl list-unit-files systemd-timesyncd.service 2>/dev/null)"; then
             apt_install systemd-timesyncd
         fi
         if timedatectl set-ntp true; then
@@ -271,26 +375,40 @@ echo "Daily automatic updates, removal of old kernels, and optional automatic"
 echo "reboot when an update (e.g. a new kernel) requires it."
 if ask_yes "Execute step 2?" y; then
     if apt_install unattended-upgrades; then
-        # update-notifier-common creates /var/run/reboot-required after kernel updates
-        apt_install update-notifier-common >/dev/null 2>&1 || warn "Could not install update-notifier-common."
+        # Answers from an earlier run are the defaults, so running again does not change them
+        prev_updates=n prev_reboot=n reboot_time="03:30"
+        if [[ -f $UU_CONF ]]; then
+            grep -qE '^[^/#]*\$\{distro_codename\}-updates' "$UU_CONF" && prev_updates=y
+            grep -qE '^Unattended-Upgrade::Automatic-Reboot "true"' "$UU_CONF" && prev_reboot=y
+            rt=$(sed -n 's/^Unattended-Upgrade::Automatic-Reboot-Time "\(.*\)";.*/\1/p' "$UU_CONF" | tail -n 1)
+            rt=$(normalize_time "$rt") && reboot_time=$rt
+        fi
 
-        echo "  By default only SECURITY updates are installed automatically."
+        if [[ $OS_ID == "debian" ]]; then
+            # The kernel hook in unattended-upgrades creates /var/run/reboot-required
+            s2="security + point releases"
+            echo "  By default SECURITY updates and stable point releases are installed automatically."
+        else
+            # update-notifier-common creates /var/run/reboot-required after kernel updates
+            apt_install update-notifier-common >/dev/null 2>&1 || warn "Could not install update-notifier-common."
+            s2="security"
+            echo "  By default only SECURITY updates are installed automatically."
+        fi
         include_updates=0
-        ask_yes "  -> Also install regular bug-fix updates (-updates) automatically?" n && include_updates=1
+        ask_yes "  -> Also install regular bug-fix updates (-updates) automatically?" "$prev_updates" && include_updates=1
 
         echo "  Kernel, libc and systemd updates only take effect after a reboot."
         auto_reboot=0
-        reboot_time="03:30"
-        if ask_yes "  -> Reboot automatically when an update requires it?" n; then
+        if ask_yes "  -> Reboot automatically when an update requires it?" "$prev_reboot"; then
             auto_reboot=1
-            read -r -p "  -> Reboot time, HH:MM in server time ($(date +%Z)) [03:30]: " rt_input
+            ask_line rt_input "  -> Reboot time, HH:MM in server time ($(date +%Z)) [$reboot_time]: "
             rt_input=${rt_input#"${rt_input%%[![:space:]]*}"}
             rt_input=${rt_input%"${rt_input##*[![:space:]]}"}
             if [[ -n $rt_input ]]; then
                 if rt=$(normalize_time "$rt_input"); then
                     reboot_time=$rt
                 else
-                    warn "Invalid time '$rt_input' - using 03:30."
+                    warn "Invalid time '$rt_input' - using $reboot_time."
                 fi
             fi
         fi
@@ -323,7 +441,15 @@ Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
 Unattended-Upgrade::Automatic-Reboot-Time "${reboot_time}";
 Unattended-Upgrade::SyslogEnable "true";
 EOF
-        if (( include_updates )); then
+        if (( include_updates )) && [[ $OS_ID == "debian" ]]; then
+            # Debian: the archive name is 'stable-updates', only the codename is 'trixie-updates'
+            cat >> "$UU_CONF" <<'EOF'
+// Also allow regular bug-fix updates
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename}-updates";
+};
+EOF
+        elif (( include_updates )); then
             cat >> "$UU_CONF" <<'EOF'
 // Also allow regular bug-fix updates
 Unattended-Upgrade::Allowed-Origins {
@@ -385,7 +511,6 @@ EOF
             uu_ok=0
         fi
 
-        s2="security"
         (( include_updates )) && s2+=" + updates"
         if (( auto_reboot )); then s2+=", auto reboot ${reboot_time}"; else s2+=", no auto reboot"; fi
         if (( uu_ok )); then
@@ -412,9 +537,17 @@ if ask_yes "Execute step 3?" y; then
         # --- Fail2Ban SSH jail ---
         F2B_PORTS=$(get_ssh_ports | tr ' ' ',')
         echo "  Trusted admin IPs/networks are never banned (e.g. office/VPN: '203.0.113.0/24')."
-        read -r -p "  -> Trusted IPs/networks, space separated (blank = none): " f2b_input
+        f2b_prev=$(jail_trusted_ips)
+        if [[ -n $f2b_prev ]]; then
+            echo "  From the previous run: $f2b_prev"
+            ask_line f2b_input "  -> Trusted IPs/networks, space separated (blank = keep these, 'none' = remove all): "
+        else
+            ask_line f2b_input "  -> Trusted IPs/networks, space separated (blank = none): "
+        fi
         f2b_ignore=""
-        read -ra f2b_items <<<"${f2b_input//,/ }"
+        f2b_input=$(xargs <<<"${f2b_input//,/ }" 2>/dev/null)
+        [[ -z $f2b_input ]] && f2b_ignore=" $f2b_prev"
+        read -ra f2b_items <<<"$f2b_input"
         for item in "${f2b_items[@]}"; do
             [[ ${item,,} =~ ^(n|no|nei|none)$ ]] && continue
             if valid_net "$item"; then
@@ -424,7 +557,6 @@ if ask_yes "Execute step 3?" y; then
             fi
         done
         f2b_ignore=${f2b_ignore# }
-        TRUSTED_IPS="$f2b_ignore"
 
         f2b_backend=""
         if [[ ! -f /var/log/auth.log ]]; then
@@ -481,6 +613,12 @@ fi
 header "STEP 4: SSH configuration (password authentication is kept)"
 echo "Disables root login, limits login attempts/time and drops dead sessions."
 
+# Debian installs without sudo when root got a password in the installer
+if ! command -v sudo &>/dev/null; then
+    warn "sudo is not installed. Without it, admin users need the root password (su) after root login over SSH is disabled."
+    ask_yes "Install sudo?" y && { apt_install sudo || warn "Could not install sudo."; }
+fi
+
 do_ssh=0
 ADMIN_USERS=$(get_admin_users)
 if [[ -z $ADMIN_USERS ]]; then
@@ -507,7 +645,18 @@ if (( do_ssh )); then
     echo ""
     echo "  Optional: allow SSH only for members of specific group(s), e.g. 'sudo' or 'sshusers'."
     echo "  (Create a custom group first: groupadd sshusers && usermod -aG sshusers <user>)"
-    read -r -p "  -> Allowed group(s), space separated (blank = no restriction): " allow_groups
+    prev_groups=$(awk 'tolower($1) == "allowgroups" { $1 = ""; print }' /etc/ssh/sshd_config.d/00-hardening.conf 2>/dev/null | xargs)
+    [[ -n $prev_groups ]] || prev_groups=$(sed -n '/^# BEGIN HARDENING BLOCK/,/^# END HARDENING BLOCK/p' /etc/ssh/sshd_config 2>/dev/null \
+        | awk 'tolower($1) == "allowgroups" { $1 = ""; print }' | xargs)
+    if [[ -n $prev_groups ]]; then
+        echo "  From the previous run: $prev_groups"
+        ask_line allow_groups "  -> Allowed group(s), space separated (blank = keep, 'none' = no restriction): "
+        allow_groups=$(xargs <<<"$allow_groups" 2>/dev/null)
+        [[ -n $allow_groups ]] || allow_groups=$prev_groups
+        [[ ${allow_groups,,} == "none" ]] && allow_groups=""
+    else
+        ask_line allow_groups "  -> Allowed group(s), space separated (blank = no restriction): "
+    fi
     if [[ -n $allow_groups ]]; then
         valid=1
         for g in $allow_groups; do
@@ -516,7 +665,7 @@ if (( do_ssh )); then
         if (( valid )) && [[ $ADMIN_USER != "root" ]]; then
             in_group=0
             for g in $allow_groups; do
-                id -nG "$ADMIN_USER" | tr ' ' '\n' | grep -qx "$g" && in_group=1
+                grep -qx "$g" <<<"$(id -nG "$ADMIN_USER" | tr ' ' '\n')" && in_group=1
             done
             if (( ! in_group )); then
                 warn "Your user '$ADMIN_USER' is not in any of these groups - that would lock you out."
@@ -549,8 +698,10 @@ if (( do_ssh )); then
     fi
 
     # OpenSSH 9.8+ (Ubuntu 26.04+): exempt trusted admin/NAT IPs from PerSourcePenalties too
-    if [[ -n $TRUSTED_IPS ]] && grep -q '^persourcepenaltyexemptlist ' <<<"$SSHD_BEFORE"; then
-        exempt_csv=${TRUSTED_IPS// /,}
+    # (read from the jail, so they are kept when only this step is run; no host names here)
+    exempt_csv=""
+    for item in $(jail_trusted_ips); do valid_net "$item" && exempt_csv+="${exempt_csv:+,}$item"; done
+    if [[ -n $exempt_csv ]] && grep -q '^persourcepenaltyexemptlist ' <<<"$SSHD_BEFORE"; then
         SSH_SETTINGS+=("PerSourcePenaltyExemptList $exempt_csv")
         info "OpenSSH PerSourcePenalties detected: exempting trusted IPs ($exempt_csv)."
     fi
@@ -646,7 +797,7 @@ if ask_yes "Configure UFW firewall?" y; then
         fi
 
         do_reset=1
-        if ufw status | grep -q '^Status: active'; then
+        if grep -q '^Status: active' <<<"$(ufw status)"; then
             info "Current firewall rules:"
             ufw status numbered
             ask_yes "Reset rules and create a new configuration?" n || do_reset=0
@@ -663,7 +814,7 @@ if ask_yes "Configure UFW firewall?" y; then
             ssh_sources=()
             if (( open_ssh )); then
                 echo "     Restricting SSH to known source IPs is the strongest protection when passwords are used."
-                read -r -p "  -> Allowed SSH source IPs/networks, space separated (blank = everyone, rate limited): " src_input
+                ask_line src_input "  -> Allowed SSH source IPs/networks, space separated (blank = everyone, rate limited): "
                 for src in $src_input; do
                     if ufw --dry-run allow from "$src" to any port 22 proto tcp >/dev/null 2>&1; then
                         ssh_sources+=("$src")
@@ -676,15 +827,16 @@ if ask_yes "Configure UFW firewall?" y; then
                 fi
             elif (( IN_SSH )); then
                 warn "You are connected via SSH. Not opening SSH WILL lock you out!"
-                read -r -p "     Type YES to continue without SSH, anything else opens SSH: " confirm
+                confirm=""
+                ask_line confirm "     Type YES to continue without SSH, anything else opens SSH: "
                 [[ $confirm == "YES" ]] || open_ssh=1
             fi
 
             open_web=0
             ask_yes "  -> Open HTTP/HTTPS (80/443)?" n && open_web=1
 
-            extra_ports=()
-            read -r -p "  -> Additional ports (e.g. '8080 3000/tcp 60000:61000/udp', blank = none): " extra_input
+            extra_ports=() extra_input=""
+            ask_line extra_input "  -> Additional ports (e.g. '8080 3000/tcp 60000:61000/udp', blank = none): "
             for p in $extra_input; do
                 [[ "${p,,}" =~ ^(n|no|nei)$ ]] && continue
                 if valid_port_spec "$p" && ufw --dry-run allow "$p" >/dev/null 2>&1; then
@@ -771,7 +923,7 @@ if ask_yes "Execute step 6?" y; then
     cat > "$SYSCTL_FILE" <<EOF
 $MANAGED_TAG
 
-# --- Reverse path filtering (1 = strict, 2 = loose/Ubuntu default) ---
+# --- Reverse path filtering (1 = strict, 2 = loose) ---
 net.ipv4.conf.all.rp_filter = $RP
 net.ipv4.conf.default.rp_filter = $RP
 
@@ -931,9 +1083,9 @@ fi
 
 echo ""
 echo "======================================================="
-echo "       EXECUTION SUMMARY - UBUNTU HARDENING v${SCRIPT_VERSION}"
+echo "       EXECUTION SUMMARY - UBUNTU/DEBIAN HARDENING v${SCRIPT_VERSION}"
 echo "======================================================="
-echo " Target OS          : ${OS_ID^} $UBUNTU_VER"
+echo " Target OS          : ${OS_ID^} $OS_VER"
 echo "-------------------------------------------------------"
 for i in 1 2 3 4 5 6 7 8; do
     echo " [$i] ${LABELS[$i]}: ${STATUS[$i]}"

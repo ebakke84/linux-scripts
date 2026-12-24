@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# upgrade_check 2.3 – fanger opp hva en apt-/release-oppgradering har påvirket
+# upgrade_check 2.4 – fanger opp hva en apt-/release-oppgradering har påvirket
 #
-# Bruk:  sudo ./upgrade_check_2.3.sh pre  [URL ...]              # før apt upgrade (skrivebeskyttet)
-#        sudo ./upgrade_check_2.3.sh post [URL ...]              # etter upgrade og etter reboot (skrivebeskyttet)
-#        sudo ./upgrade_check_2.3.sh upgrade      [-y] [URL ...] # pre → apt upgrade → post
-#        sudo ./upgrade_check_2.3.sh full-upgrade [-y] [URL ...] # pre → apt full-upgrade → post
+# Bruk:  sudo ./upgrade_check_2.4.sh pre  [URL ...]              # før apt upgrade (skrivebeskyttet)
+#        sudo ./upgrade_check_2.4.sh post [URL ...]              # etter upgrade og etter reboot (skrivebeskyttet)
+#        sudo ./upgrade_check_2.4.sh upgrade      [-y] [URL ...] # pre → apt upgrade → post
+#        sudo ./upgrade_check_2.4.sh full-upgrade [-y] [URL ...] # pre → apt full-upgrade → post
 #
 # URL-er (valgfritt) helsesjekkes med curl. Faste URL-er kan legges én per linje i
 # $STATE_DIR/urls (linjer som starter med # ignoreres).
 #
 # Exit-kode: 0 = alt ok, 1 = advarsler, 2 = feil, 64 = feil bruk
 set -uo pipefail
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"   # mangler etter 'su' uten '-' på Debian
 export LC_ALL=C   # stabil sortering for comm/join og forutsigbar (engelsk) verktøy-output
 
-SCRIPT_VERSION=2.3
+SCRIPT_VERSION=2.4
 STATE_DIR=${UPGRADE_STATE_DIR:-/var/lib/upgrade-check}
 
 usage() {
@@ -54,7 +55,59 @@ if [ "$MODE" = upgrade ] || [ "$MODE" = full-upgrade ]; then
     shift
   done
 
-  if [ -t 1 ]; then R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; else R='' Y='' B='' N=''; fi
+  # Skriptet kaller seg selv for pre og post. Full sti, så det også virker startet som 'bash skript.sh'
+  SELF=$(readlink -f "$0" 2>/dev/null)
+  if [ ! -f "$SELF" ] || ! grep -q '^SCRIPT_VERSION=' "$SELF" 2>/dev/null; then
+    echo "Finner ikke skriptfilen – lagre skriptet som en fil og kjør det derfra. Ingenting er endret." >&2
+    exit 64
+  fi
+
+  if [ -t 1 ]; then R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; export UPGRADE_CHECK_COLOR=1; else R='' Y='' B='' N=''; fi
+  # Som tee, men venter aldri på en terminal som er borte. Med sudo-rs (Ubuntu 26.04) blir
+  # terminalen stående åpen uten å bli lest etter brutt SSH, og tee og apt ville hengt.
+  log_writer() {  # log_writer FILE
+    if ! command -v python3 &>/dev/null; then
+      trap '' HUP PIPE INT TERM
+      exec tee --output-error=warn -a "$1"
+    fi
+    exec python3 -I -c '
+import os, select, signal, sys, time
+for s in (signal.SIGHUP, signal.SIGPIPE, signal.SIGINT, signal.SIGTERM):
+    signal.signal(s, signal.SIG_IGN)
+log = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+out, stalled = 1, False
+if os.isatty(1):
+    try:    # own file description: O_NONBLOCK must not affect other users of the terminal
+        out = os.open("/proc/self/fd/1", os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        pass
+while True:
+    data = os.read(0, 65536)
+    if not data:
+        break
+    rest = data
+    try:
+        while rest:
+            rest = rest[os.write(log, rest):]
+    except OSError:                 # e.g. disk full: go on without the log
+        pass
+    end = time.monotonic() + (0 if stalled else 15)
+    while data and out is not None:
+        try:
+            data = data[os.write(out, data):]
+            stalled = False
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                stalled = True      # skip this output, but try again with the next
+                break
+            select.select([], [out], [], 0.5)
+        except OSError:
+            out = None              # terminal is gone
+' "$1"
+  }
+  exec > >(log_writer /dev/null) 2>&1
+  TEE_PID=$!
+  trap 'exec >&- 2>&-; wait "$TEE_PID" 2>/dev/null' EXIT
   UPG_LOG=$STATE_DIR/$MODE-$(date +%Y%m%d-%H%M%S).log
 
   printf '\n%s== 1/3: Oppdaterer pakkelister (apt-get update) ==%s\n' "$B" "$N"
@@ -64,8 +117,12 @@ if [ "$MODE" = upgrade ] || [ "$MODE" = full-upgrade ]; then
   fi
 
   printf '\n%s== 2/3: Kjører pre-sjekk ==%s\n' "$B" "$N"
-  "$0" pre "${URLS[@]}"
+  bash "$SELF" pre "${URLS[@]}"
   pre_rc=$?
+  if (( pre_rc > 2 )) || [ ! -s "$STATE_DIR/pre/packages" ]; then
+    printf '\n  %sFEIL%s  Pre-sjekken ble ikke fullført (exit %d) – avbryter før oppgradering.\n' "$R" "$N" "$pre_rc" >&2
+    exit 2
+  fi
   if (( pre_rc == 2 )); then
     printf '\n  %sFEIL%s  Pre-sjekken fant feil – avbryter oppgraderingen. Rett feilene først.\n' "$R" "$N" >&2
     exit 2
@@ -103,14 +160,16 @@ if [ "$MODE" = upgrade ] || [ "$MODE" = full-upgrade ]; then
     else
       def=y; hint="[Y/n]"
     fi
-    read -r -p "  Fortsett med 'apt-get $MODE'? $hint: " ans
-    ans=${ans:-$def}
+    # Lukket inndata (Ctrl+D, brutt forbindelse) er aldri et ja
+    if read -r -p "  Fortsett med 'apt-get $MODE'? $hint: " ans; then ans=${ans:-$def}; else ans=n; echo; fi
     if [[ ! ${ans,,} =~ ^(y|yes|j|ja)$ ]]; then
       echo "  Avbrutt – ingen pakker ble endret."
       exit 0
     fi
   fi
 
+  # Herfra skal brutt SSH-forbindelse ikke stoppe oppgraderingen eller post-sjekken
+  trap '' HUP
   printf '\n%s== 3/3: Kjører apt-get %s (logg: %s) ==%s\n' "$B" "$MODE" "$UPG_LOG" "$N"
   DEBIAN_FRONTEND=noninteractive apt-get -y \
     -o Dpkg::Options::=--force-confdef \
@@ -121,17 +180,20 @@ if [ "$MODE" = upgrade ] || [ "$MODE" = full-upgrade ]; then
     printf '\n  %sFEIL%s  apt-get %s feilet (exit %d) – kjører post-sjekk for å kartlegge tilstanden.\n' "$R" "$N" "$MODE" "$apt_rc" >&2
   fi
 
-  "$0" post "${URLS[@]}"
+  bash "$SELF" post "${URLS[@]}"
   post_rc=$?
+  if (( post_rc > 2 )); then
+    printf '\n  %sFEIL%s  Post-sjekken ble ikke fullført (exit %d) – kjør den på nytt.\n' "$R" "$N" "$post_rc" >&2
+  fi
 
   running=$(uname -r)
   newest=$(ls -1 /boot/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -n1)
   if [ -f /var/run/reboot-required ] || { [ -n "$newest" ] && [ "$newest" != "$running" ]; }; then
-    printf '\n  %sTIPS%s  Reboot kreves. Etter omstart, kjør:\n        sudo %s post%s\n' \
-      "$Y" "$N" "$0" "${URLS[*]:+ ${URLS[*]}}"
+    printf '\n  %sTIPS%s  Reboot kreves. Etter omstart, kjør:\n        sudo bash %q post%s\n' \
+      "$Y" "$N" "$SELF" "${URLS[*]:+ ${URLS[*]}}"
   fi
 
-  (( apt_rc != 0 || post_rc == 2 )) && exit 2
+  (( apt_rc != 0 || post_rc >= 2 )) && exit 2
   (( post_rc == 1 )) && exit 1
   exit 0
 fi
@@ -158,7 +220,7 @@ if [ "$MODE" = post ] && [ -f "$PRE/.stamp" ]; then
 fi
 
 # ---------- Utdata og logging ----------
-if [ -t 1 ]; then R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' B=$'\e[1m' N=$'\e[0m'; else R='' Y='' G='' B='' N=''; fi
+if [ -t 1 ] || [ -n "${UPGRADE_CHECK_COLOR:-}" ]; then R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' B=$'\e[1m' N=$'\e[0m'; else R='' Y='' G='' B='' N=''; fi
 LOG=$STATE_DIR/$MODE-$(date +%Y%m%d-%H%M%S).log
 # Én loggprosess (skjerm + logg uten fargekoder) som det ventes på ved exit, så
 # slutten av utdataene alltid kommer med før skriptet avslutter
@@ -226,7 +288,7 @@ dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${Version}\n' \
   | awk -F'\t' '$1 ~ /^[ih]i/ {print $2" "$3}' | snap packages
 
 if ! is_post; then
-  if find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mmin -1440 2>/dev/null | grep -q .; then
+  if [ -n "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mmin -1440 -print -quit 2>/dev/null)" ]; then
     info "$(apt list --upgradable 2>/dev/null | grep -c /) pakker kan oppgraderes"
   else
     warn "apt-listene er eldre enn 24 t – kjør 'apt update' før oppgradering"
@@ -317,7 +379,7 @@ have postfix    && check "postfix check" postfix check
 have named-checkconf && check "named-checkconf" named-checkconf
 have fail2ban-client && check "fail2ban-client -t" fail2ban-client -t
 have varnishd   && [ -f /etc/varnish/default.vcl ] && check "varnishd -C" varnishd -C -f /etc/varnish/default.vcl
-if have mysqld && ! mysqld --version 2>/dev/null | grep -qi mariadb; then
+if have mysqld && ! grep -qi mariadb <<<"$(mysqld --version 2>/dev/null)"; then
   check "mysqld --validate-config" mysqld --validate-config --user=mysql
 fi
 

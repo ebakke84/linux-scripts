@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  INCIDENT TRIAGE SCRIPT v1.2
+#  INCIDENT TRIAGE SCRIPT v1.3
 #  Description: Read-only evidence collection and triage for a Linux server
 #               suspected of being compromised (Debian/Ubuntu, RHEL family).
 #
@@ -16,7 +16,7 @@
 #     "nothing found", not "nothing there".
 # ==============================================================================
 
-SCRIPT_VERSION="1.2"
+SCRIPT_VERSION="1.3"
 OUT_BASE="/root"
 DAYS=7
 
@@ -51,6 +51,7 @@ shopt -s nullglob
 # Non-interactive: with nullglob an empty glob leaves e.g. 'grep pattern' without
 # file arguments, and it would then wait for input from the terminal
 exec </dev/null
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"   # missing after 'su' without '-' on Debian
 export LC_ALL=C
 
 HOST=$(hostname -s 2>/dev/null || hostname)
@@ -152,6 +153,41 @@ is_recent() {
     (( m >= SINCE || c >= SINCE ))
 }
 
+# note_recent SEVERITY "Label" FILE  - remember a recently changed file. Judged by
+# report_recent after the package verification: normal updates change these files too.
+RECENT=()
+note_recent() {
+    is_recent "$3" && RECENT+=("$1|$2|$3")
+}
+
+# Programs that distribution packages install with SUID/SGID. dpkg cannot verify the
+# file MODE, so an unmodified package file with a new SUID bit (e.g. bash) must still
+# be reported: only the names below are treated as normal when they are unmodified.
+SUID_EXPECTED_RE='^(su|su-rs|sudo|sudo\.ws|sudo-rs|sudoedit|passwd|chsh|chfn|gpasswd|newgrp|newuidmap|newgidmap|chage|expiry|mount|umount|crontab|at|ssh-agent|ssh-keysign|unix_chkpwd|unix2_chkpwd|pam_extrausers_chkpwd|pam_timestamp_check|dbus-daemon-launch-helper|pkexec|polkit-agent-helper-1|fusermount|fusermount3|ntfs-3g|mount\.nfs|mount\.cifs|snap-confine|wall|write|bsd-write|write\.ul|locate|plocate|mlocate|dotlockfile|postdrop|postqueue|exim4|utempter|screen|staprun|userhelper|usernetctl|grub2-set-bootflag|sg)$'
+
+# report_recent  - findings for RECENT, except unmodified files from packages (one LOW line)
+report_recent() {
+    local entry sev label path n_ok=0
+    local -A clean=()
+    (( ${#RECENT[@]} )) || return 0
+    if (( VERIFY_OK )); then
+        while IFS= read -r path; do clean[$path]=1; done \
+            < <(for entry in "${RECENT[@]}"; do echo "${entry#*|*|}"; done | unmodified_paths)
+    fi
+    : > "$CASE_DIR/07_recent_package_files.txt"
+    for entry in "${RECENT[@]}"; do
+        IFS='|' read -r sev label path <<<"$entry"
+        if [[ -n ${clean[$path]:-} ]] \
+           && { [[ $label != SUID* ]] || [[ ${path##*/} =~ $SUID_EXPECTED_RE ]]; }; then
+            n_ok=$((n_ok + 1))
+            echo "$label: $path" >> "$CASE_DIR/07_recent_package_files.txt"
+        else
+            finding "$sev" "$label changed in the last $DAYS days: $path"
+        fi
+    done
+    (( n_ok )) && finding LOW "$n_ok recently changed file(s) match their package (normal after installation and updates) - see 07_recent_package_files.txt."
+}
+
 # Suspicious content in scripts, cron, units, shell startup files
 SUSP_RE='curl|wget|base64 -d|base64 --decode|/dev/tcp|/dev/udp|\bnc\b|ncat|socat|python[0-9.]* -c|perl -e|bash -i|sh -i|/tmp/|/var/tmp/|/dev/shm/|chmod \+x|HISTFILE=/dev/null|unset HIST|HISTSIZE=0|history -c|LD_PRELOAD'
 
@@ -192,6 +228,28 @@ unowned_paths() {
                 | sed -n 's/^file \(.*\) is not owned by any package$/\1/p'
             ;;
     esac
+}
+
+# unmodified_paths  - stdin: paths, stdout: the paths that belong to a package, have a known
+# checksum, and are not mentioned in the package verification (07_package_verify.txt)
+unmodified_paths() {
+    local paths
+    paths=$(sed '/^$/d' | sort -u)
+    [[ -n $paths ]] || return 0
+    # Every path mentioned: changed checksum, changed config file, missing (rpm: also mode/owner)
+    sed -nE 's#^[^/]*(/.*)$#\1#p' "$CASE_DIR/07_package_verify.txt" | norm_path | sort -u > "$WORK/mismatch"
+    case $FAMILY in
+        debian)
+            { cat /var/lib/dpkg/info/*.md5sums 2>/dev/null | sed -nE 's#^[0-9a-f]{32}  ?#/#p'
+              dpkg-query -W -f='${Conffiles}\n' 2>/dev/null | sed -nE 's#^ (/.*) [0-9a-f]{32}$#\1#p'
+            } | norm_path | sort -u > "$WORK/known" ;;
+        rhel)
+            comm -23 <(echo "$paths") <(unowned_paths <<<"$paths" | sort -u) | norm_path | sort -u > "$WORK/known" ;;
+        *)  return 0 ;;
+    esac
+    comm -23 "$WORK/known" "$WORK/mismatch" > "$WORK/unmodified"
+    paste <(norm_path <<<"$paths") <(echo "$paths") | sort -t$'\t' -k1,1 \
+        | join -t$'\t' - "$WORK/unmodified" | cut -f2
 }
 
 # check_unowned SEVERITY LABEL path...  - finding for files no package owns
@@ -382,7 +440,12 @@ while IFS=: read -r u _ uid _ _ _ sh; do
 done < /etc/passwd
 
 for f in /etc/passwd /etc/shadow /etc/group /etc/sudoers /etc/sudoers-rs /etc/sudoers.d/*; do
-    [[ -e $f ]] && is_recent "$f" && finding MEDIUM "$f changed in the last $DAYS days."
+    [[ -e $f ]] || continue
+    if [[ $f == /etc/sudoers* ]]; then
+        note_recent MEDIUM "sudo configuration" "$f"
+    else
+        is_recent "$f" && finding MEDIUM "$f changed in the last $DAYS days."
+    fi
 done
 ok "Done."
 
@@ -453,7 +516,7 @@ dump_files 06_cron.txt /var/spool/cron/atjobs/* /var/spool/at/*
 PERIODIC_CRON=(/etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/*)
 scan_susp "Cron" MEDIUM /etc/crontab /etc/anacrontab /etc/cron.d/* "${USER_CRON[@]}" "${PERIODIC_CRON[@]}"
 for f in /etc/crontab /etc/anacrontab /etc/cron.d/* "${USER_CRON[@]}" "${PERIODIC_CRON[@]}"; do
-    is_recent "$f" && finding MEDIUM "Cron file changed in the last $DAYS days: $f"
+    note_recent MEDIUM "Cron file" "$f"
 done
 check_unowned MEDIUM "Cron files" /etc/cron.d/* "${PERIODIC_CRON[@]}"
 
@@ -492,7 +555,7 @@ dump_files 06_systemd_admin_units.txt "${ADMIN_UNITS[@]}"
 scan_susp "systemd units (admin/user)" HIGH "${ADMIN_UNITS[@]}"
 check_unowned MEDIUM "systemd units in vendor directories" "${VENDOR_UNITS[@]}"
 for f in "${ADMIN_UNITS[@]}" "${VENDOR_UNITS[@]}"; do
-    is_recent "$f" && finding MEDIUM "systemd unit changed in the last $DAYS days: $f"
+    note_recent MEDIUM "systemd unit" "$f"
 done
 gens=$(find /etc/systemd/system-generators /usr/local/lib/systemd/system-generators /etc/systemd/user-generators -type f -printf '%p ' 2>/dev/null)
 gens=${gens% }
@@ -517,7 +580,7 @@ done < /etc/passwd
 dump_files 06_shell_startup.txt "${SHELL_FILES[@]}" "${USER_SHELL_FILES[@]}"
 scan_susp "Shell startup files" MEDIUM "${SHELL_FILES[@]}" "${USER_SHELL_FILES[@]}"
 for f in "${SHELL_FILES[@]}"; do
-    is_recent "$f" && finding MEDIUM "System shell startup file changed in the last $DAYS days: $f"
+    note_recent MEDIUM "System shell startup file" "$f"
 done
 for f in "${USER_SHELL_FILES[@]}"; do
     is_recent "$f" && finding LOW "User shell startup file changed in the last $DAYS days: $f"
@@ -537,7 +600,7 @@ while IFS= read -r f; do PAM_MODS+=("$f"); done < <(find /lib/security /lib64/se
     | sort -u)     # /lib and /usr/lib are the same on merged-/usr
 check_unowned HIGH "PAM modules" "${PAM_MODS[@]}"
 for f in /etc/pam.d/*; do
-    is_recent "$f" && finding MEDIUM "PAM config changed in the last $DAYS days: $f"
+    note_recent MEDIUM "PAM config" "$f"
 done
 
 # --- Kernel modules and eBPF ---
@@ -565,7 +628,7 @@ POLKIT_FILES=(/etc/polkit-1/rules.d/* /etc/polkit-1/localauthority/*/*)
 dump_files 06_other_hooks.txt "${POLKIT_FILES[@]}"
 check_unowned MEDIUM "Polkit rules" "${POLKIT_FILES[@]}"
 for f in "${POLKIT_FILES[@]}"; do
-    [[ -f $f ]] && is_recent "$f" && finding MEDIUM "Polkit rule changed in the last $DAYS days: $f"
+    [[ -f $f ]] && note_recent MEDIUM "Polkit rule" "$f"
 done
 
 # --- Other hooks: udev, motd, package manager, sudo-free autostart ---
@@ -584,10 +647,15 @@ header "7. File system"
 
 # --- Package integrity (also checks the tools hashed in step 0) ---
 info "Verifying installed packages - this can take several minutes..."
+VERIFY_OK=0
 case $FAMILY in
-    debian) timeout 1800 dpkg --verify > "$CASE_DIR/07_package_verify.txt" 2>&1 ;;
-    rhel)   timeout 3600 rpm -Va      > "$CASE_DIR/07_package_verify.txt" 2>&1 ;;
+    debian) timeout 1800 dpkg --verify > "$CASE_DIR/07_package_verify.txt" 2>&1; verify_rc=$? ;;
+    rhel)   timeout 3600 rpm -Va      > "$CASE_DIR/07_package_verify.txt" 2>&1; verify_rc=$? ;;
+    *)      verify_rc=127 ;;
 esac
+# Both exit with 1 or more when files differ; these codes mean timeout, killed or not found
+case $verify_rc in 124|125|126|127|137|143) ;; *) VERIFY_OK=1 ;; esac
+(( VERIFY_OK )) || info "Package verification did not finish - recently changed files are not compared with packages."
 if [[ -s $CASE_DIR/07_package_verify.txt ]]; then
     # Path = rest of the line after the flags and the optional attribute letter (paths may contain spaces)
     changed_bins=$(awk 'substr($1, 3, 1) == "5" { p = $0; sub(/^[^[:space:]]+[[:space:]]+/, "", p); a = ""
@@ -620,8 +688,9 @@ timeout 1200 find / "${FIND_PRUNE[@]}" -type f \( -perm -4000 -o -perm -2000 \) 
 mapfile -t SUID_FILES < <(sed -E 's/^([^ ]+ +){4}//' "$CASE_DIR/07_suid_sgid.txt")
 check_unowned HIGH "SUID/SGID files" "${SUID_FILES[@]}"
 for f in "${SUID_FILES[@]}"; do
-    is_recent "$f" && finding HIGH "SUID/SGID file changed in the last $DAYS days: $f"
+    note_recent HIGH "SUID/SGID file" "$f"
 done
+report_recent
 if have getcap; then
     timeout 1200 find / "${FIND_PRUNE[@]}" -type f -perm /111 -print0 2>/dev/null \
         | xargs -0 -r getcap 2>/dev/null > "$CASE_DIR/07_capabilities.txt"
